@@ -183,12 +183,53 @@ def parse_args() -> argparse.Namespace:
                    help="窗口内取的分位数（越小越靠近“最近表面”，但越受噪声影响）")
     p.add_argument("--warmup", type=float, default=3.0,
                    help="启动后丢弃这幺多秒的帧（D435i 自动曝光收敛，冷启动 70%% 零值）")
+    p.add_argument("--wait-timeout-ms", type=int, default=2000,
+                   help="单帧等待超时；超时只告警不重连，掉线才重连")
+    p.add_argument("--reconnect-delay", type=float, default=2.0,
+                   help="掉线后等待多久再重连（s）；USB 重新枚举通常 1~3s")
+    p.add_argument("--lost-frame", default="hold", choices=["hold", "far", "near"],
+                   help="掉线期间写进 shm 的内容：hold=保持上一帧 / far=全3.0m / near=全0.3m")
     p.add_argument("--dump", default="", help="把最后一帧存成 .npy（106x60 float32, m）")
     # 外参微调（标定记录 20261203: delta pitch -0.57°, roll +0.99°，<1° 通常可忽略）
     p.add_argument("--d-pitch", type=float, default=0.0, help="实机相对训练相机 pitch 偏差(deg)")
     p.add_argument("--d-roll", type=float, default=0.0, help="实机相对训练相机 roll 偏差(deg)")
     p.add_argument("--d-yaw", type=float, default=0.0, help="实机相对训练相机 yaw 偏差(deg)")
     return p.parse_args()
+
+
+def start_stream(rs, args):
+    """开深度流并预热，返回 (pipeline, depth_scale, su, sv, z_scale)。"""
+    cfg = rs.config()
+    if args.serial:
+        cfg.enable_device(args.serial)
+    cfg.enable_stream(rs.stream.depth, args.width, args.height, rs.format.z16, args.stream_fps)
+    pipe = rs.pipeline()
+    prof = pipe.start(cfg)
+    scale = prof.get_device().first_depth_sensor().get_depth_scale()
+    intr = prof.get_stream(rs.stream.depth).as_video_stream_profile().get_intrinsics()
+    fx_r, fy_r, cx_r, cy_r = intr_components(intr)
+    print(f"[depth_pub] stream {intr.width}x{intr.height}@{args.stream_fps} "
+          f"fx={fx_r:.3f} fy={fy_r:.3f} cx={cx_r:.3f} cy={cy_r:.3f} "
+          f"depth_scale={scale}", file=sys.stderr)
+    su, sv, z_scale, _, _ = build_mapper(fx_r, fy_r, cx_r, cy_r,
+                                         intr.width, intr.height,
+                                         args.d_roll, args.d_pitch, args.d_yaw)
+    # 预热：丢弃自动曝光/立体匹配收敛期的帧（否则前几秒 60~70% 像素为零值）
+    if args.warmup > 0:
+        t_warm = time.time()
+        while time.time() - t_warm < args.warmup:
+            pipe.wait_for_frames()
+        print(f"[depth_pub] 预热 {args.warmup:.1f}s 完成", file=sys.stderr)
+    return pipe, scale, su, sv, z_scale
+
+
+def write_lost_frame(view: np.ndarray, mode: str) -> None:
+    """相机掉线期间往 shm 写什么：hold=保持上一帧 / far=全 3.0m / near=全 0.3m。"""
+    if mode == "far":
+        view[:] = FAR_M
+    elif mode == "near":
+        view[:] = NEAR_M
+    # hold：什么都不做
 
 
 def main() -> int:
@@ -200,60 +241,67 @@ def main() -> int:
         print(f"[FATAL] 无法 import pyrealsense2: {exc}", file=sys.stderr)
         return 2
 
-    ctx = rs.context()
-    devs = list(ctx.query_devices())
-    if not devs:
-        print("[FATAL] 未发现 RealSense（是否被 image_server / realsense-ros 占用？）", file=sys.stderr)
-        return 3
-    for d in devs:
-        print(f"[depth_pub] 发现 {d.get_info(rs.camera_info.name)} "
-              f"serial={d.get_info(rs.camera_info.serial_number)}", file=sys.stderr)
-
-    cfg = rs.config()
-    if args.serial:
-        cfg.enable_device(args.serial)
-    cfg.enable_stream(rs.stream.depth, args.width, args.height, rs.format.z16, args.stream_fps)
-
-    pipeline = rs.pipeline()
-    profile = pipeline.start(cfg)
-    scale = profile.get_device().first_depth_sensor().get_depth_scale()
-    intr = profile.get_stream(rs.stream.depth).as_video_stream_profile().get_intrinsics()
-    fx_r, fy_r, cx_r, cy_r = intr_components(intr)
-    print(f"[depth_pub] stream {intr.width}x{intr.height}@{args.stream_fps} "
-          f"fx={fx_r:.3f} fy={fy_r:.3f} cx={cx_r:.3f} cy={cy_r:.3f} "
-          f"depth_scale={scale}", file=sys.stderr)
-
-    su, sv, z_scale, _, _ = build_mapper(fx_r, fy_r, cx_r, cy_r,
-                                         intr.width, intr.height,
-                                         args.d_roll, args.d_pitch, args.d_yaw)
-    print(f"[depth_pub] 训练相机 f={_F_TRAIN:.3f}px 目标 {RAW_W}x{RAW_H} "
-          f"V/HFOV={TRAIN_VFOV_DEG}/{TRAIN_HFOV_DEG} near/far={NEAR_M}/{FAR_M}", file=sys.stderr)
-
-    # ---- 共享内存：先创建（g1_ctrl 在 enter() 时 attach，必须先起本脚本）----
+    # ---- 共享内存优先创建：即使相机还没就绪，g1_ctrl 进入 PHP 也能 attach ----
     fd = os.open(args.shm, os.O_CREAT | os.O_RDWR, 0o666)
     os.ftruncate(fd, SHM_BYTES)
     mm = mmap.mmap(fd, SHM_BYTES)
     view = np.ndarray((RAW_H, RAW_W), dtype=np.float32, buffer=mm)
     view[:] = FAR_M
     print(f"[depth_pub] 已创建 {args.shm} ({SHM_BYTES} bytes) 等待 g1_ctrl 进入 PHP", file=sys.stderr)
+    print(f"[depth_pub] 训练相机 f={_F_TRAIN:.3f}px 目标 {RAW_W}x{RAW_H} "
+          f"V/HFOV={TRAIN_VFOV_DEG}/{TRAIN_HFOV_DEG} near/far={NEAR_M}/{FAR_M}", file=sys.stderr)
 
     n = 0
+    reconnects = 0
+    last_z = None
+    pipe = None
+    scale = su = sv = z_scale = None
     t0 = time.time()
     t_next = t0
     period = 1.0 / max(args.rate, 1.0)
     last_stat = 0.0
 
-    # ---- 预热：丢弃自动曝光/立体匹配收敛期的帧（否则前几秒几乎全是零值）----
-    t_warm = time.time()
-    while time.time() - t_warm < args.warmup:
-        pipeline.wait_for_frames()
-    print(f"[depth_pub] 预热 {args.warmup:.1f}s 完成，开始发布", file=sys.stderr)
-    t0 = time.time()
-    t_next = time.time()
-
     try:
         while args.frames <= 0 or n < args.frames:
-            frames = pipeline.wait_for_frames()
+            # ---------- 相机未就绪：尝试连接/重连 ----------
+            if pipe is None:
+                try:
+                    pipe, scale, su, sv, z_scale = start_stream(rs, args)
+                    if reconnects:
+                        print(f"[depth_pub] 第 {reconnects} 次重连成功，恢复发布",
+                              file=sys.stderr)
+                    t_next = time.time()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[depth_pub][WARN] 相机不可用（{type(exc).__name__}: {exc}），"
+                          f"{args.reconnect_delay:.1f}s 后重试", file=sys.stderr)
+                    write_lost_frame(view, args.lost_frame)
+                    mm.flush()
+                    time.sleep(args.reconnect_delay)
+                    continue
+
+            # ---------- 取帧 ----------
+            try:
+                frames = pipe.wait_for_frames(timeout_ms=args.wait_timeout_ms)
+            except RuntimeError as exc:
+                msg = str(exc)
+                if "didn't arrive" in msg or "timeout" in msg.lower():
+                    print("[depth_pub][WARN] 等待帧超时（链路卡顿），继续", file=sys.stderr)
+                    continue
+                # 典型：Device disconnected / xioctl VIDIOC_S_FMT failed (errno=5)
+                print(f"[depth_pub][WARN] 相机掉线：{msg}", file=sys.stderr)
+                print("[depth_pub][WARN] 多半是 USB 供电/线缆/带宽问题；正在自动重连"
+                      "（设备通常会在 1~3s 内重新枚举）", file=sys.stderr)
+                try:
+                    pipe.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+                pipe = None
+                reconnects += 1
+                write_lost_frame(view, args.lost_frame)
+                mm.flush()
+                time.sleep(args.reconnect_delay)
+                continue
+
             dframe = frames.get_depth_frame()
             if not dframe:
                 continue
@@ -271,7 +319,8 @@ def main() -> int:
                 valid = float(np.count_nonzero(z < 0.99 * FAR_M)) / z.size
                 print(f"[depth_pub] frame={n} hz={n / max(now - t0, 1e-6):.1f} "
                       f"valid={valid * 100:.1f}% min={z.min():.3f} "
-                      f"med={np.median(z):.3f} max={z.max():.3f}", file=sys.stderr)
+                      f"med={np.median(z):.3f} max={z.max():.3f} reconn={reconnects}",
+                      file=sys.stderr)
                 if valid < 0.40:
                     print("[depth_pub][WARN] 有效深度 <40%：可能曝光未收敛 / 光线过暗 / "
                           "面向空旷远处，策略会当“全远场”处理", file=sys.stderr)
@@ -288,18 +337,19 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        if args.dump and "last_z" in dir():
+        if args.dump and last_z is not None:
             np.save(args.dump, last_z)
             print(f"[depth_pub] 已保存 {args.dump}", file=sys.stderr)
-        try:
-            pipeline.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        if pipe is not None:
+            try:
+                pipe.stop()
+            except Exception:  # noqa: BLE001
+                pass
         view[:] = FAR_M
         mm.flush()
         mm.close()
         os.close(fd)
-        print(f"\n[depth_pub] 退出，共发布 {n} 帧", file=sys.stderr)
+        print(f"\n[depth_pub] 退出，共发布 {n} 帧，重连 {reconnects} 次", file=sys.stderr)
     return 0
 
 
