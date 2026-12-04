@@ -580,10 +580,22 @@
     <texture type="skybox" builtin="flat" rgb1="0 0 0" rgb2="0 0 0" width="512" height="3072"/>
     <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
     <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+    <!-- 实验室实测障碍场用到的材质（定义在 php_field_terrain.xml 的 geom 里） -->
+    <material name="terrain_mat" rgba="0.55 0.55 0.6 1"/>
+    <material name="box_mat" rgba="0.75 0.55 0.30 1"/>
+    <material name="rail_mat" rgba="0.85 0.85 0.88 1"/>
   </asset>
   <worldbody>
     <light pos="1 0 3.5" dir="0 0 -1" directional="true"/>
     <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+
+    <!-- ===== 实验室实测障碍场（79 个 box，来自 ~/g1_ws/hiking_deploy）=====
+         坐标：+x 前进；y=0 中线（±1.2 m）；地面 z=0；占 x 0~13.75。
+         段落：0-3m 空地 → 缓坡(0→0.235) → 低平台 0.235 → 台阶 0.417 / 0.60
+               → 下行 0.45 / 0.30 / 0.15 → 地面；31cm 箱体在 x 10.75~13.75（宽 2.0 m）；
+               两侧栏杆（立柱+横杆 5x5 cm，高 0.80 m）。
+         想换回简单障碍：把本行改成注释，并取消下方 php_pad_stack 的注释。 -->
+    <include file="php_field_terrain.xml"/>
 
     <!-- ============================================================
          越障测试障碍物（静态刚体，直接在 worldbody 下、无 body -> 固定不可移动）
@@ -598,19 +610,11 @@
     <!-- 1)~5) 旧测试障碍（低台阶/中箱/高箱/圆木/坡道）已按需求移除，避免挡路。
          如需要请从版本库恢复，或改用下方实物软垫。 -->
 
-    <!-- ===== 实物软垫堆（与实验室实测一致：1x1 m 软垫摞起来）=====
-         实测结论（2026-11-19）：
-           * 0.30 m：策略不响应，直接走过——太低
-           * 0.35 m：能成功看到并越上（首次验证时的有效高度）
-           * 0.40 m：当前采用（对应 4 块 1x1 m 软垫堆）
-         改高度：有效高度 = pos_z + size_z，两者相等时才是干净落地：
-            0.30 m -> size_z 0.15, pos z 0.15
-            0.38 m -> size_z 0.19, pos z 0.19   (训练 terrain.obj 第一级)
-            0.40 m -> size_z 0.20, pos z 0.20   ← 当前
-         前沿在 x = 1.6 - size_x = 1.1 m（深度相机 3 m ~ 0.6 m 之间可见）
-         若两块并排：size 的 y 改成 1.0（2 m 宽）；往 +x 摞两块：size_x 改成 1.0 且 pos x 改 2.1 -->
-    <geom type="box" name="php_pad_stack" pos="1.6 0 0.2" size="0.5 0.5 0.2"
-          rgba="0.25 0.55 0.85 1" friction="1.2 0.02 0.001"/>
+    <!-- ===== 单块 1x1 m 软垫堆（已改用上方实验室实测地形；需要时取消注释）=====
+         实测结论（2026-11-19）：有效高度 0.30 m 策略不响应，0.35 m 可越。
+         有效高度 = pos_z + size_z（两者相等时才干净落地）。 -->
+    <!-- <geom type="box" name="php_pad_stack" pos="1.6 0 0.2" size="0.5 0.5 0.2"
+              rgba="0.25 0.55 0.85 1" friction="1.2 0.02 0.001"/> -->
 
     <!-- 参照：训练 terrain.obj 第一级台阶（0.38 m 高 / 1.8 m 宽 / 46 m 长） -->
     <!-- <geom type="box" name="php_platform" pos="3.1 0 0.19" size="1.5 0.9 0.19"

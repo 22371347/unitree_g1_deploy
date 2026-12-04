@@ -107,7 +107,7 @@ FSM:
     policy_dir: config/policy/velocity
 
   # ---- PHP 感知跑酷策略（type: Php -> State_Php）----
-  # 键盘 d 或 手柄 RB + Y 切入；进入时指令为 0（站立），
+  # 键盘 d 或 手柄 R1 + Y 切入；进入时指令为 0（站立），
   # 之后用方向键 / 摇杆切换方向（与 Velocity 同一套 toggle 设计，再按一下归零）
   Php:
     transitions:
