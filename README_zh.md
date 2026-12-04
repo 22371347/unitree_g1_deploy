@@ -387,6 +387,14 @@ ssh unitree@192.168.123.164        # 或对应的机器人地址
 scp -r deploy unitree@192.168.123.164:~/wu/
 ```
 
+> 💡 整个 `deploy` 有 650 MB+，其中大半是 PC 上编译产物。实机只需源码 + 策略：
+> ```bash
+> tar -cf /tmp/deploy_aarch64.tar --exclude='deploy/robots/g1/build' \
+>     --exclude='deploy/thirdparty/onnxruntime-linux-x64-1.22.0' deploy   # 249 MB
+> scp /tmp/deploy_aarch64.tar unitree@192.168.123.164:~/pkg/
+> ssh unitree@192.168.123.164 'mkdir -p ~/wu && tar -xf ~/pkg/deploy_aarch64.tar -C ~/wu'
+> ```
+
 
 
 **4.3.4 在机器人上编译并运行**
@@ -407,6 +415,45 @@ tmux new -s 1
 > 在机器人板载计算机内运行 `g1_ctrl` 时无需指定网络参数（使用默认 DDS 配置）。
 > 若在 PC 上做仿真则使用 `-n lo`；若 PC 通过网口直连机器人运行，则改用对应网卡名（如 `-n enp5s0`，用 `ifconfig` 查看）。
 
+**4.3.5 PHP 策略的深度链路（实机必做）**
+
+PHP 是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/depth_raw_shm`」的发布器在跑，
+否则 `State_Php` 找不到该 shm 时只会打一条 warning，然后把整幅深度填成 **3.0 m（全远场）**——
+策略等于蒙眼，表现为「站着不动 / 步态迟钝 / 对着台阶直接撞上去」。日志自查：
+
+```
+[State_Php] attached depth shm 'depth_raw_shm' (106x60).   ← 正常
+[State_Php] depth shm 'depth_raw_shm' not found; using all-far depth.  ← 没接上
+[State_Php] cmd=1 depth=1 ...                              ← 1Hz 遥测里 depth=1 才正常
+```
+
+> ⚠️ **时序**：shm 只在进入 PHP 状态的那一刻 attach 一次（`State_Php::enter()`），
+> 所以**先起发布器，再按 `d` 进 PHP**；中途重启发布器需要退出再重进 PHP。
+
+启动发布器（机器人上，脚本随仓库 `scripts/realsense_depth_shm_publisher.py`）：
+
+```bash
+# 前台观察（推荐第一次）：每 1s 打印有效率 + ASCII 深度图
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --stats --preview
+
+# 实际跑策略时（tmux 里挂一个窗口）
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py
+```
+
+输出契约与仿真 `unitree_mujoco` 完全一致：`float32[60][106]`、行 0 = 画面顶部、
+单位 m 的**平面 z 深度**、未命中 = 3.0。
+
+实现要点（踩过的坑）：
+
+| 项 | 说明 |
+|---|---|
+| 分辨率/帧率 | 该 D435i 固件 848×480 只支持 6/15/30/60/90 fps（**没有 10**），脚本按 15 fps 采集、10 Hz 发布 |
+| 预热 3 s | 冷启动自动曝光未收敛时 **70%** 像素为 0，预热后降到 ~11%；脚本 `--warmup 3` 会先丢弃 |
+| 重投影而非缩放 | 训练相机（torso_link, offset `(0.01,0.01,0.44)`, HFOV 89.5°/VFOV 58.5953°）与实机 848×480（HFOV 90.4°）像素网格不同，脚本按训练相机每条射线去实机图采样（`--d-pitch/--d-roll/--d-yaw` 可补标定残差，实测 <1° 可留 0） |
+| 降采样取分位 | 每个目标像素在源窗口取 30% 分位（≈“最近表面”），纯降采样会平均掉台阶前沿；`np.nanpercentile` 在 Jetson 上 800 ms/帧，已改为排序取秩（~13 ms/帧） |
+| 彩色流 | 本机彩色 UVC 被占用（`VIDIOC_S_FMT: busy`），不影响深度 |
+| 外参 | 见 `hiking_deploy/docs/calibration/20261203_g1_420122070799.yaml`（相机在头部、已锁死，Δpitch −0.57°/Δroll +0.99°） |
+
 #### 4.4 手柄操作指南
 
 | 当前状态              | 按键     | 目标状态               | 说明                          |
@@ -419,7 +466,7 @@ tmux new -s 1
 | 任意状态              | L2 + B  | Passive               | 回到阻尼模式（**急停**）         |
 
 > 键盘辅助（仿真调试）：`a`=Passive，`b`=FixStand，`c`=Velocity，`d`=自定义策略（PHP 预设即为 PHP，需 `-c config_php.yaml` 启动）
-
+PHP的按键为R1+Y
 
 ## 🎉  致谢
 
