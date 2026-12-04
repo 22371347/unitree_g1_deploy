@@ -21,6 +21,10 @@ include_directories(
   /usr/include/eigen3
   /usr/local/include/ddscxx
   /usr/local/include/iceoryx/v2.0.2
+  # unitree_sdk2 头文件根：PC 上装在 /opt/unitree_robotics/include，
+  # 机器人上装在 /opt/unitree_robotics 本身，两个都加上（不存在的会被忽略）
+  /opt/unitree_robotics
+  /opt/unitree_robotics/include
   include
   ${ONNXRUNTIME_DIR}/include
   ${PROJECT_SOURCE_DIR}/../../include/
