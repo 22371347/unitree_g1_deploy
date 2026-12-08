@@ -8,7 +8,8 @@
 //   · "php" : <include file="php_field_terrain.xml"/> 的实验室实测地形
 //             （被 scene_g1.xml 的 anchor body "php_field_anchor" 包住）
 //   · "llp" : worldbody 下的单块长方体 "llp_vault_box"
-//             默认 0.4(x 厚) × 5(y 长) × 0.6(z 高)，近侧边距原点 3.0 m
+//             默认 0.4(x 厚) × 5(y 长) × 0.355(z 露出地面的有效高)，近侧边距原点 3.0 m
+//             （训练里是 0.6 m 高、箱心 z=0.055 下埋 0.245 m，露出部分 0.355 m，等价）
 //   · "none": 两套都不启用（纯平地）
 //
 // 参数来源：simulate/config.yaml 的 obstacle 段，可被命令行覆盖：

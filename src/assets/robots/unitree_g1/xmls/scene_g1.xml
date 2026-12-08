@@ -638,12 +638,14 @@
     <!-- <geom type="box" name="pad_right" pos="1.6  0.25 0.15" size="0.25 0.25 0.15" rgba="0.25 0.55 0.85 1" friction="1.2 0.02 0.001"/> -->
 
     <!-- ===== LLP 越障箱（LightLP 深度学生 C2_8000 训练口径）=====
-         0.4 m 厚(x) × 5 m 长(y) × 0.6 m 高(z)，横在 +x 前方，中心在 y=0。
+         0.4 m 厚(x) × 5 m 长(y) × 0.355 m 露出地面高(z)，横在 +x 前方，中心在 y=0。
+         训练场景里箱体高 0.6 m、箱心 z=0.055（下埋 0.245 m），露出 0.355 m ——
+         与“0.355 m 高、底面贴地”几何等价，这里按露出高度建模。
          默认近侧边距机器人原点 3.0 m（size/pos 运行时由 unitree_mujoco 的
          --obstacle/--obstacle-dist/--obstacle-thick|length|height 覆盖）：
            x0 = dist, 中心 x = dist + thick/2, 中心 z = height/2
          这里给的是默认值（dist=3.0），仅作 XML 预览用；实际以启动参数为准。 -->
-    <geom name="llp_vault_box" type="box" pos="3.2 0 0.3" size="0.2 2.5 0.3"
+    <geom name="llp_vault_box" type="box" pos="3.2 0 0.1775" size="0.2 2.5 0.1775"
           rgba="0.75 0.55 0.30 1"/>
   </worldbody>
 </mujoco>

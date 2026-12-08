@@ -22,14 +22,16 @@ print_scene_information: 1 # Print link, joint and sensors information of robot
 enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 
 # ---- 障碍物（启动时二选一；命令行可覆盖）----
-#   llp  : 0.4(厚x) × 5(长y) × 0.6(高z) m 长方体，近侧边距原点 obstacle_dist
+#   llp  : 0.4(厚x) × 5(长y) × 0.355(高z，露出地面) m 长方体，近侧边距原点 obstacle_dist
+#          训练场景里是 0.6 m 高的箱体、箱心 z=0.055（下埋 0.245 m），露出地面 0.355 m；
+#          与“0.355 m 高、底面贴地”几何完全等价
 #   php  : php_field_terrain.xml 实验室实测地形
 #   none : 纯平地
 # 命令行示例：./unitree_mujoco -o php
 #             ./unitree_mujoco -o llp --obstacle-dist 4.0
-#             ./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length 5 --obstacle-height 0.6
+#             ./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length 5 --obstacle-height 0.355
 obstacle: "llp"
 obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米
 obstacle_thick: 0.4     # LLP 箱厚度 (x)
 obstacle_length: 5.0    # LLP 箱长度 (y)
-obstacle_height: 0.6    # LLP 箱高度 (z)
+obstacle_height: 0.355  # LLP 箱露出地面的有效高度 (z)

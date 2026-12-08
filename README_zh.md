@@ -315,18 +315,19 @@ cd deploy/robots/g1/build
 
 ```bash
 cd simulate/build
-./unitree_mujoco -o llp                                   # 默认：LLP 箱（0.4x5x0.6 m，近边距原点 3.0 m）
+./unitree_mujoco -o llp                                   # 默认：LLP 箱（0.4x5x0.355 m，近边距原点 3.0 m）
 ./unitree_mujoco -o php                                   # PHP 实验室实测地形
 ./unitree_mujoco -o none                                  # 纯平地
 ./unitree_mujoco -o llp --obstacle-dist 20.0               # 近侧边距机器人原点 4.0 m
 ./unitree_mujoco -o llp --obstacle-thick 0.4 \
-                 --obstacle-length 5.0 --obstacle-height 0.6   # 自定义箱体尺寸
+                 --obstacle-length 5.0 --obstacle-height 0.355   # 自定义箱体尺寸
 ```
 
 - `--obstacle-dist` 指的是**近侧边**到机器人原点（世界 `x=0`）的距离；箱体中心会放在
   `dist + thick/2`，底面贴地。
-- LLP 箱参数与训练契约一致（`sim/g1_contract.py`：0.4 × 5 × 0.6 m），改尺寸/距离后
-  深度图里的障碍位置会同步变化，可用来测不同起手距离。
+- LLP 箱参数与训练契约一致：**露出地面的有效高度 = 0.355 m**（训练场景里箱体高 0.6 m、
+  箱心 `z=0.055`，下埋 0.245 m，露出 0.355 m；几何上与“0.355 m 高、底面贴地”
+  完全等价）。改尺寸/距离后深度图里的障碍位置会同步变化，可用来测不同起手距离。
 - 参数也可写在 `simulate/config.yaml` 里（`obstacle / obstacle_dist / obstacle_thick /
   obstacle_length / obstacle_height`），命令行优先。
 

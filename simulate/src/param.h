@@ -27,14 +27,16 @@ inline struct SimulationConfig
     int band_attached_link = 0;
 
     // ---- obstacle preset (runtime, see src/obstacle.h) ----
-    //   llp  : 0.4(x)x5(y)x0.6(z) m 长方体，近侧边距原点 obstacle_dist
+    //   llp  : 0.4(x) x 5(y) x 0.355(z) m 长方体，近侧边距原点 obstacle_dist
+    //          注：训练场景里是 0.6 m 高的箱体、箱心 z=0.055（下埋 0.245 m），
+    //          露出地面 0.355 m；与“0.355 m 高、底面贴地”几何完全等价
     //   php  : php_field_terrain.xml（实验室实测地形）
     //   none : 只留平地
     std::string obstacle = "llp";
-    double obstacle_dist = 3.0;     // near-edge distance from origin (m)
-    double obstacle_thick = 0.4;    // x size (m)
-    double obstacle_length = 5.0;   // y size (m)
-    double obstacle_height = 0.6;   // z size (m)
+    double obstacle_dist = 3.0;      // near-edge distance from origin (m)
+    double obstacle_thick = 0.4;     // x size (m)
+    double obstacle_length = 5.0;    // y size (m)
+    double obstacle_height = 0.355;  // z size (m) = 露出地面的有效高度
 
     void load_from_yaml(const std::string &filename)
     {
@@ -84,7 +86,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("obstacle-dist", po::value<double>(&config.obstacle_dist), "Obstacle near-edge distance from origin (m); --obstacle-dist 3.0")
         ("obstacle-thick", po::value<double>(&config.obstacle_thick), "LLP box thickness (x, m); --obstacle-thick 0.4")
         ("obstacle-length", po::value<double>(&config.obstacle_length), "LLP box length (y, m); --obstacle-length 5.0")
-        ("obstacle-height", po::value<double>(&config.obstacle_height), "LLP box height (z, m); --obstacle-height 0.6")
+        ("obstacle-height", po::value<double>(&config.obstacle_height), "LLP box height (z, m); --obstacle-height 0.355")
     ;
 
     po::variables_map vm;
