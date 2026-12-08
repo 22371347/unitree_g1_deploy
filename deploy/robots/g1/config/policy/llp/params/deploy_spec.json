@@ -1,0 +1,951 @@
+{
+  "meta": {
+    "tag": "C2_8000",
+    "created_at": "2026-12-08T12:07:29+08:00",
+    "checkpoint": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261207_205856_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261207_183943/model_8000.pt",
+    "iteration": 8000,
+    "run_dir": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261207_205856_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261207_183943",
+    "observer": "从 run 的 params/env.yaml + agent.yaml 快照抽取（训练真实生效值）"
+  },
+  "policy": {
+    "onnx": {
+      "path": "policy.onnx",
+      "input": "obs",
+      "input_dim": 12672,
+      "output": "action",
+      "output_dim": 29,
+      "opset": 17
+    },
+    "network": {
+      "class": "EncoderActorCritic",
+      "actor_dims": [
+        416,
+        1024,
+        512,
+        256,
+        29
+      ],
+      "encoder": {
+        "component": "depth_image",
+        "frames": 4,
+        "height": 48,
+        "width": 64,
+        "channels": [
+          16,
+          32,
+          32
+        ],
+        "latent": 32,
+        "use_global_avg_pool": true
+      },
+      "concat_order": "proprio_then_latent"
+    },
+    "normalizer": {
+      "folded_into_onnx": true,
+      "eps": 0.01,
+      "formula": "y = (x - mean) / (std + eps)；已折成 y = x*a + b 写进 ONNX",
+      "state": "policy_normalizer.npz（mean/std/eps，供自查）"
+    },
+    "agent_class": "EncoderActorCritic"
+  },
+  "observation": {
+    "total_dim": 12672,
+    "history": 4,
+    "history_order": "oldest_first",
+    "schema": [
+      [
+        "depth_image",
+        12288
+      ],
+      [
+        "velocity_command",
+        12
+      ],
+      [
+        "projected_gravity",
+        12
+      ],
+      [
+        "base_ang_vel",
+        12
+      ],
+      [
+        "joint_pos_rel",
+        116
+      ],
+      [
+        "joint_vel",
+        116
+      ],
+      [
+        "last_action",
+        116
+      ]
+    ],
+    "terms": [
+      {
+        "name": "depth_image",
+        "func": "instinctlab.envs.mdp.observations.exteroception:visualizable_image",
+        "history_length": 4,
+        "noise": null,
+        "scale": null,
+        "clip": null,
+        "data_type": "distance_to_image_plane_noised"
+      },
+      {
+        "name": "velocity_command",
+        "func": "instinctlab.tasks.shadowing.perceptive.config.g1.unified_walk_vault_distill_cfg:unified_velocity_command",
+        "history_length": 4,
+        "noise": null,
+        "scale": null,
+        "clip": null,
+        "data_type": null
+      },
+      {
+        "name": "projected_gravity",
+        "func": "isaaclab.envs.mdp.observations:projected_gravity",
+        "history_length": 4,
+        "noise": {
+          "func": "isaaclab.utils.noise.noise_model:uniform_noise",
+          "operation": "add",
+          "n_min": -0.05,
+          "n_max": 0.05
+        },
+        "scale": null,
+        "clip": null,
+        "data_type": null
+      },
+      {
+        "name": "base_ang_vel",
+        "func": "isaaclab.envs.mdp.observations:base_ang_vel",
+        "history_length": 4,
+        "noise": {
+          "func": "isaaclab.utils.noise.noise_model:uniform_noise",
+          "operation": "add",
+          "n_min": -0.2,
+          "n_max": 0.2
+        },
+        "scale": null,
+        "clip": null,
+        "data_type": null
+      },
+      {
+        "name": "joint_pos_rel",
+        "func": "isaaclab.envs.mdp.observations:joint_pos_rel",
+        "history_length": 4,
+        "noise": {
+          "func": "isaaclab.utils.noise.noise_model:uniform_noise",
+          "operation": "add",
+          "n_min": -0.01,
+          "n_max": 0.01
+        },
+        "scale": null,
+        "clip": null,
+        "data_type": null
+      },
+      {
+        "name": "joint_vel",
+        "func": "isaaclab.envs.mdp.observations:joint_vel",
+        "history_length": 4,
+        "noise": {
+          "func": "isaaclab.utils.noise.noise_model:uniform_noise",
+          "operation": "add",
+          "n_min": -0.5,
+          "n_max": 0.5
+        },
+        "scale": null,
+        "clip": null,
+        "data_type": null
+      },
+      {
+        "name": "last_action",
+        "func": "isaaclab.envs.mdp.observations:last_action",
+        "history_length": 4,
+        "noise": null,
+        "scale": null,
+        "clip": null,
+        "data_type": null
+      }
+    ],
+    "concatenate_terms": false,
+    "enable_corruption": true
+  },
+  "depth": {
+    "component": "depth_image",
+    "width": 64,
+    "height": 48,
+    "frames": 4,
+    "flat_dim": 12288,
+    "flatten_order": "frame,row,col（每帧 H×W 行优先）",
+    "history_order": "oldest_first（4 帧里最后一个是最新）",
+    "data_type": "distance_to_image_plane_noised",
+    "mount_prim_path": "/World/envs/env_.*/Robot/torso_link",
+    "offset_pos_m": [
+      0.04812725697526883,
+      0.015,
+      0.4370303957245772
+    ],
+    "offset_rot_wxyz": [
+      0.9563047559630354,
+      0.0,
+      0.29237170472273677,
+      0.0
+    ],
+    "offset_convention": "world",
+    "fov_y_deg": 70.0,
+    "fov_x_deg": 86.0671,
+    "intrinsics": {
+      "fx": 34.275552,
+      "fy": 34.275552,
+      "cx": 32.0,
+      "cy": 24.0,
+      "focal_length": 1.0,
+      "horizontal_aperture": 1.8672201018925592,
+      "vertical_aperture": 1.4004150764194194
+    },
+    "max_range_m": 5.0,
+    "clipping": "max",
+    "update_period_s": 0.03333333333333333,
+    "update_hz": 30.0,
+    "noise_pipeline": {
+      "latency": {
+        "func": "instinctlab.utils.noise.noise_model:LatencyNoiseModel",
+        "operation": "add",
+        "device": "cpu",
+        "history_length": 4,
+        "sample_frequency": null,
+        "sample_frequency_steps": 50,
+        "sample_frequency_steps_offset": 5,
+        "sample_probability": 0.1,
+        "latency_distribution": "choice",
+        "latency_range": [
+          1,
+          5
+        ],
+        "latency_mean_std": [
+          3,
+          1
+        ],
+        "latency_choices": [
+          2,
+          3
+        ],
+        "latency_choices_probabilities": null,
+        "latency_steps": 5
+      },
+      "range_gaussian": {
+        "func": "instinctlab.utils.noise.noise_model:range_dependent_gaussian_noise",
+        "operation": "add",
+        "device": "cpu",
+        "base_std": 0.0025,
+        "per_meter_std": 0.01,
+        "min_value": null,
+        "max_value": 5.0
+      },
+      "scale_jitter": {
+        "func": "instinctlab.utils.noise.noise_model:depth_scale_jitter_noise",
+        "operation": "add",
+        "device": "cpu",
+        "scale_range": [
+          0.975,
+          1.025
+        ],
+        "min_value": null,
+        "max_value": 5.0
+      },
+      "block_dropout": {
+        "func": "instinctlab.utils.noise.noise_model:RandomBlockDropoutNoiseModel",
+        "operation": "add",
+        "device": "cpu",
+        "block_count_range": [
+          1,
+          3
+        ],
+        "block_height_range": [
+          2,
+          8
+        ],
+        "block_width_range": [
+          2,
+          8
+        ],
+        "refresh_steps": 5,
+        "edge_bias": 0.7,
+        "fill_value": 5.0
+      },
+      "normalize": {
+        "func": "instinctlab.utils.noise.noise_model:depth_normalization",
+        "operation": "add",
+        "device": "cpu",
+        "depth_range": [
+          0.0,
+          5.0
+        ],
+        "normalize": true,
+        "output_range": [
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "mesh_target_count": 32,
+    "normalize": {
+      "depth_range_m": [
+        0.0,
+        5.0
+      ],
+      "output_range": [
+        0.0,
+        1.0
+      ],
+      "formula": "clip(d_m, range[0], range[1]) → (d-min)/(max-min) * (out[1]-out[0]) + out[0]"
+    },
+    "noise_physical": {
+      "range_sigma_m": {
+        "base": 0.0025,
+        "per_meter": 0.01,
+        "formula": "sigma(d) = base + per_meter * d（在归一化之前加）"
+      },
+      "scale_jitter": {
+        "scale_range": [
+          0.975,
+          1.025
+        ]
+      },
+      "block_dropout": {
+        "block_count_range": [
+          1,
+          3
+        ],
+        "block_height_range": [
+          2,
+          8
+        ],
+        "block_width_range": [
+          2,
+          8
+        ],
+        "refresh_steps": 5,
+        "edge_bias": 0.7,
+        "fill_value": 5.0
+      },
+      "latency": {
+        "distribution": "choice",
+        "choices_steps": [
+          2,
+          3
+        ],
+        "probability": 0.1,
+        "history_length": 4
+      }
+    }
+  },
+  "action": {
+    "term": "joint_pos",
+    "dim": 29,
+    "class": "JointPositionAction",
+    "scale": 1.0,
+    "offset": 0.0,
+    "use_default_offset": true,
+    "clip": null,
+    "q_target": "q_default + scale * action（本模型 scale=1.0）"
+  },
+  "joint": {
+    "order": [
+      "left_hip_pitch_joint",
+      "right_hip_pitch_joint",
+      "waist_yaw_joint",
+      "left_hip_roll_joint",
+      "right_hip_roll_joint",
+      "waist_roll_joint",
+      "left_hip_yaw_joint",
+      "right_hip_yaw_joint",
+      "waist_pitch_joint",
+      "left_knee_joint",
+      "right_knee_joint",
+      "left_shoulder_pitch_joint",
+      "right_shoulder_pitch_joint",
+      "left_ankle_pitch_joint",
+      "right_ankle_pitch_joint",
+      "left_shoulder_roll_joint",
+      "right_shoulder_roll_joint",
+      "left_ankle_roll_joint",
+      "right_ankle_roll_joint",
+      "left_shoulder_yaw_joint",
+      "right_shoulder_yaw_joint",
+      "left_elbow_joint",
+      "right_elbow_joint",
+      "left_wrist_roll_joint",
+      "right_wrist_roll_joint",
+      "left_wrist_pitch_joint",
+      "right_wrist_pitch_joint",
+      "left_wrist_yaw_joint",
+      "right_wrist_yaw_joint"
+    ],
+    "order_source": "P1_JOINT_ORDER（IsaacLab articulation 序，训练环境运行时断言过）",
+    "q_default_by_joint": {
+      "left_hip_pitch_joint": -0.312,
+      "right_hip_pitch_joint": -0.312,
+      "waist_yaw_joint": 0.0,
+      "left_hip_roll_joint": 0.0,
+      "right_hip_roll_joint": 0.0,
+      "waist_roll_joint": 0.0,
+      "left_hip_yaw_joint": 0.0,
+      "right_hip_yaw_joint": 0.0,
+      "waist_pitch_joint": 0.0,
+      "left_knee_joint": 0.669,
+      "right_knee_joint": 0.669,
+      "left_shoulder_pitch_joint": 0.2,
+      "right_shoulder_pitch_joint": 0.2,
+      "left_ankle_pitch_joint": -0.363,
+      "right_ankle_pitch_joint": -0.363,
+      "left_shoulder_roll_joint": 0.2,
+      "right_shoulder_roll_joint": -0.2,
+      "left_ankle_roll_joint": 0.0,
+      "right_ankle_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "right_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.6,
+      "right_elbow_joint": 0.6,
+      "left_wrist_roll_joint": 0.0,
+      "right_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "right_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_wrist_yaw_joint": 0.0
+    },
+    "per_joint": [
+      {
+        "name": "left_hip_pitch_joint",
+        "q_default": -0.312,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 40.17923847137318,
+        "kd": 2.5578897650279457,
+        "effort": 88.0,
+        "velocity": 32.0,
+        "armature": 0.01017752
+      },
+      {
+        "name": "right_hip_pitch_joint",
+        "q_default": -0.312,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 40.17923847137318,
+        "kd": 2.5578897650279457,
+        "effort": 88.0,
+        "velocity": 32.0,
+        "armature": 0.01017752
+      },
+      {
+        "name": "waist_yaw_joint",
+        "q_default": 0.0,
+        "group": "waist_yaw",
+        "class": "ImplicitActuator",
+        "kp": 40.17923847137318,
+        "kd": 2.5578897650279457,
+        "effort": 88,
+        "velocity": 32.0,
+        "armature": 0.01017752
+      },
+      {
+        "name": "left_hip_roll_joint",
+        "q_default": 0.0,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 99.09842777666113,
+        "kd": 6.3088018534966395,
+        "effort": 139.0,
+        "velocity": 20.0,
+        "armature": 0.025101925
+      },
+      {
+        "name": "right_hip_roll_joint",
+        "q_default": 0.0,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 99.09842777666113,
+        "kd": 6.3088018534966395,
+        "effort": 139.0,
+        "velocity": 20.0,
+        "armature": 0.025101925
+      },
+      {
+        "name": "waist_roll_joint",
+        "q_default": 0.0,
+        "group": "waist",
+        "class": "ImplicitActuator",
+        "kp": 28.50124619574858,
+        "kd": 1.814445686584846,
+        "effort": 50,
+        "velocity": 37.0,
+        "armature": 0.00721945
+      },
+      {
+        "name": "left_hip_yaw_joint",
+        "q_default": 0.0,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 40.17923847137318,
+        "kd": 2.5578897650279457,
+        "effort": 88.0,
+        "velocity": 32.0,
+        "armature": 0.01017752
+      },
+      {
+        "name": "right_hip_yaw_joint",
+        "q_default": 0.0,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 40.17923847137318,
+        "kd": 2.5578897650279457,
+        "effort": 88.0,
+        "velocity": 32.0,
+        "armature": 0.01017752
+      },
+      {
+        "name": "waist_pitch_joint",
+        "q_default": 0.0,
+        "group": "waist",
+        "class": "ImplicitActuator",
+        "kp": 28.50124619574858,
+        "kd": 1.814445686584846,
+        "effort": 50,
+        "velocity": 37.0,
+        "armature": 0.00721945
+      },
+      {
+        "name": "left_knee_joint",
+        "q_default": 0.669,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 99.09842777666113,
+        "kd": 6.3088018534966395,
+        "effort": 139.0,
+        "velocity": 20.0,
+        "armature": 0.025101925
+      },
+      {
+        "name": "right_knee_joint",
+        "q_default": 0.669,
+        "group": "legs",
+        "class": "ImplicitActuator",
+        "kp": 99.09842777666113,
+        "kd": 6.3088018534966395,
+        "effort": 139.0,
+        "velocity": 20.0,
+        "armature": 0.025101925
+      },
+      {
+        "name": "left_shoulder_pitch_joint",
+        "q_default": 0.2,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "right_shoulder_pitch_joint",
+        "q_default": 0.2,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "left_ankle_pitch_joint",
+        "q_default": -0.363,
+        "group": "feet",
+        "class": "ImplicitActuator",
+        "kp": 28.50124619574858,
+        "kd": 1.814445686584846,
+        "effort": 50.0,
+        "velocity": 37.0,
+        "armature": 0.00721945
+      },
+      {
+        "name": "right_ankle_pitch_joint",
+        "q_default": -0.363,
+        "group": "feet",
+        "class": "ImplicitActuator",
+        "kp": 28.50124619574858,
+        "kd": 1.814445686584846,
+        "effort": 50.0,
+        "velocity": 37.0,
+        "armature": 0.00721945
+      },
+      {
+        "name": "left_shoulder_roll_joint",
+        "q_default": 0.2,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "right_shoulder_roll_joint",
+        "q_default": -0.2,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "left_ankle_roll_joint",
+        "q_default": 0.0,
+        "group": "feet",
+        "class": "ImplicitActuator",
+        "kp": 28.50124619574858,
+        "kd": 1.814445686584846,
+        "effort": 50.0,
+        "velocity": 37.0,
+        "armature": 0.00721945
+      },
+      {
+        "name": "right_ankle_roll_joint",
+        "q_default": 0.0,
+        "group": "feet",
+        "class": "ImplicitActuator",
+        "kp": 28.50124619574858,
+        "kd": 1.814445686584846,
+        "effort": 50.0,
+        "velocity": 37.0,
+        "armature": 0.00721945
+      },
+      {
+        "name": "left_shoulder_yaw_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "right_shoulder_yaw_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "left_elbow_joint",
+        "q_default": 0.6,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "right_elbow_joint",
+        "q_default": 0.6,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "left_wrist_roll_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "right_wrist_roll_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 14.25062309787429,
+        "kd": 0.907222843292423,
+        "effort": 25.0,
+        "velocity": 37.0,
+        "armature": 0.003609725
+      },
+      {
+        "name": "left_wrist_pitch_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 16.77832748089279,
+        "kd": 1.06814150219,
+        "effort": 5.0,
+        "velocity": 22.0,
+        "armature": 0.00425
+      },
+      {
+        "name": "right_wrist_pitch_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 16.77832748089279,
+        "kd": 1.06814150219,
+        "effort": 5.0,
+        "velocity": 22.0,
+        "armature": 0.00425
+      },
+      {
+        "name": "left_wrist_yaw_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 16.77832748089279,
+        "kd": 1.06814150219,
+        "effort": 5.0,
+        "velocity": 22.0,
+        "armature": 0.00425
+      },
+      {
+        "name": "right_wrist_yaw_joint",
+        "q_default": 0.0,
+        "group": "arms",
+        "class": "ImplicitActuator",
+        "kp": 16.77832748089279,
+        "kd": 1.06814150219,
+        "effort": 5.0,
+        "velocity": 22.0,
+        "armature": 0.00425
+      }
+    ],
+    "actuator_groups": {
+      "legs": {
+        "class_type": "isaaclab.actuators.actuator_pd:ImplicitActuator",
+        "joint_names_expr": [
+          ".*_hip_yaw_joint",
+          ".*_hip_roll_joint",
+          ".*_hip_pitch_joint",
+          ".*_knee_joint"
+        ],
+        "effort_limit": null,
+        "velocity_limit": null,
+        "effort_limit_sim": {
+          ".*_hip_yaw_joint": 88.0,
+          ".*_hip_roll_joint": 139.0,
+          ".*_hip_pitch_joint": 88.0,
+          ".*_knee_joint": 139.0
+        },
+        "velocity_limit_sim": {
+          ".*_hip_yaw_joint": 32.0,
+          ".*_hip_roll_joint": 20.0,
+          ".*_hip_pitch_joint": 32.0,
+          ".*_knee_joint": 20.0
+        },
+        "stiffness": {
+          ".*_hip_pitch_joint": 40.17923847137318,
+          ".*_hip_roll_joint": 99.09842777666113,
+          ".*_hip_yaw_joint": 40.17923847137318,
+          ".*_knee_joint": 99.09842777666113
+        },
+        "damping": {
+          ".*_hip_pitch_joint": 2.5578897650279457,
+          ".*_hip_roll_joint": 6.3088018534966395,
+          ".*_hip_yaw_joint": 2.5578897650279457,
+          ".*_knee_joint": 6.3088018534966395
+        },
+        "armature": {
+          ".*_hip_pitch_joint": 0.01017752,
+          ".*_hip_roll_joint": 0.025101925,
+          ".*_hip_yaw_joint": 0.01017752,
+          ".*_knee_joint": 0.025101925
+        },
+        "friction": null,
+        "dynamic_friction": null,
+        "viscous_friction": null
+      },
+      "feet": {
+        "class_type": "isaaclab.actuators.actuator_pd:ImplicitActuator",
+        "joint_names_expr": [
+          ".*_ankle_pitch_joint",
+          ".*_ankle_roll_joint"
+        ],
+        "effort_limit": null,
+        "velocity_limit": null,
+        "effort_limit_sim": 50.0,
+        "velocity_limit_sim": 37.0,
+        "stiffness": 28.50124619574858,
+        "damping": 1.814445686584846,
+        "armature": 0.00721945,
+        "friction": null,
+        "dynamic_friction": null,
+        "viscous_friction": null
+      },
+      "waist": {
+        "class_type": "isaaclab.actuators.actuator_pd:ImplicitActuator",
+        "joint_names_expr": [
+          "waist_roll_joint",
+          "waist_pitch_joint"
+        ],
+        "effort_limit": null,
+        "velocity_limit": null,
+        "effort_limit_sim": 50,
+        "velocity_limit_sim": 37.0,
+        "stiffness": 28.50124619574858,
+        "damping": 1.814445686584846,
+        "armature": 0.00721945,
+        "friction": null,
+        "dynamic_friction": null,
+        "viscous_friction": null
+      },
+      "waist_yaw": {
+        "class_type": "isaaclab.actuators.actuator_pd:ImplicitActuator",
+        "joint_names_expr": [
+          "waist_yaw_joint"
+        ],
+        "effort_limit": null,
+        "velocity_limit": null,
+        "effort_limit_sim": 88,
+        "velocity_limit_sim": 32.0,
+        "stiffness": 40.17923847137318,
+        "damping": 2.5578897650279457,
+        "armature": 0.01017752,
+        "friction": null,
+        "dynamic_friction": null,
+        "viscous_friction": null
+      },
+      "arms": {
+        "class_type": "isaaclab.actuators.actuator_pd:ImplicitActuator",
+        "joint_names_expr": [
+          ".*_shoulder_pitch_joint",
+          ".*_shoulder_roll_joint",
+          ".*_shoulder_yaw_joint",
+          ".*_elbow_joint",
+          ".*_wrist_roll_joint",
+          ".*_wrist_pitch_joint",
+          ".*_wrist_yaw_joint"
+        ],
+        "effort_limit": null,
+        "velocity_limit": null,
+        "effort_limit_sim": {
+          ".*_shoulder_pitch_joint": 25.0,
+          ".*_shoulder_roll_joint": 25.0,
+          ".*_shoulder_yaw_joint": 25.0,
+          ".*_elbow_joint": 25.0,
+          ".*_wrist_roll_joint": 25.0,
+          ".*_wrist_pitch_joint": 5.0,
+          ".*_wrist_yaw_joint": 5.0
+        },
+        "velocity_limit_sim": {
+          ".*_shoulder_pitch_joint": 37.0,
+          ".*_shoulder_roll_joint": 37.0,
+          ".*_shoulder_yaw_joint": 37.0,
+          ".*_elbow_joint": 37.0,
+          ".*_wrist_roll_joint": 37.0,
+          ".*_wrist_pitch_joint": 22.0,
+          ".*_wrist_yaw_joint": 22.0
+        },
+        "stiffness": {
+          ".*_shoulder_pitch_joint": 14.25062309787429,
+          ".*_shoulder_roll_joint": 14.25062309787429,
+          ".*_shoulder_yaw_joint": 14.25062309787429,
+          ".*_elbow_joint": 14.25062309787429,
+          ".*_wrist_roll_joint": 14.25062309787429,
+          ".*_wrist_pitch_joint": 16.77832748089279,
+          ".*_wrist_yaw_joint": 16.77832748089279
+        },
+        "damping": {
+          ".*_shoulder_pitch_joint": 0.907222843292423,
+          ".*_shoulder_roll_joint": 0.907222843292423,
+          ".*_shoulder_yaw_joint": 0.907222843292423,
+          ".*_elbow_joint": 0.907222843292423,
+          ".*_wrist_roll_joint": 0.907222843292423,
+          ".*_wrist_pitch_joint": 1.06814150219,
+          ".*_wrist_yaw_joint": 1.06814150219
+        },
+        "armature": {
+          ".*_shoulder_pitch_joint": 0.003609725,
+          ".*_shoulder_roll_joint": 0.003609725,
+          ".*_shoulder_yaw_joint": 0.003609725,
+          ".*_elbow_joint": 0.003609725,
+          ".*_wrist_roll_joint": 0.003609725,
+          ".*_wrist_pitch_joint": 0.00425,
+          ".*_wrist_yaw_joint": 0.00425
+        },
+        "friction": null,
+        "dynamic_friction": null,
+        "viscous_friction": null
+      }
+    }
+  },
+  "timing": {
+    "sim_dt_s": 0.005,
+    "decimation": 4,
+    "control_dt_s": 0.02,
+    "control_hz": 50.0,
+    "episode_length_s": 20.0
+  },
+  "safety": {
+    "fall_criterion_training": {
+      "func": "instinctlab.tasks.shadowing.perceptive.config.g1.unified_walk_vault_distill_cfg:fall_by_angle_and_height",
+      "params": {
+        "limit_angle": 1.2,
+        "minimum_height": 0.45,
+        "asset_cfg": {
+          "name": "robot",
+          "joint_names": null,
+          "joint_ids": null,
+          "fixed_tendon_names": null,
+          "fixed_tendon_ids": null,
+          "body_names": null,
+          "body_ids": null,
+          "object_collection_names": null,
+          "object_collection_ids": null,
+          "preserve_order": false
+        }
+      },
+      "note": "倾角 > limit_angle 且 骨盆高度 < minimum_height 才判摔倒（翻越峰值 86° 但高度 0.8 不触发）"
+    },
+    "terminations": [
+      "base_pg_too_far",
+      "base_pos_too_far",
+      "dataset_exhausted",
+      "illegal_reset_contact",
+      "link_pos_too_far",
+      "out_of_border",
+      "time_out"
+    ],
+    "note": "这些是**训练/评测**终止条件；实机请用自己的 tilt/height 保护，不要照搬阈值。"
+  },
+  "scene": {
+    "robot_init_root_pos": [
+      0.0,
+      0.0,
+      0.7585
+    ],
+    "robot_soft_joint_limit_factor": 0.9,
+    "vault_box": {
+      "pos": [
+        1.7000000476837158,
+        0.5,
+        0.054999999701976776
+      ]
+    }
+  }
+}

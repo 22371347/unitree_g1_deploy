@@ -35,6 +35,7 @@
 #include "unitree_sdk2_bridge.h"
 #include "param.h"
 #include "depth_camera.h"
+#include "obstacle.h"
 
 #define MUJOCO_PLUGIN_DIR "mujoco_plugin"
 #define NUM_MOTOR_IDL_GO 20
@@ -321,6 +322,9 @@ namespace
       std::printf("Model compiled, but simulation warning (paused):\n  %s\n", loadError);
       sim.run = 0;
     }
+
+    // 障碍物（llp 长方体 / php 地形 / 无）在每次加载模型后重新应用。
+    obstacle::Apply(mnew);
 
     return mnew;
   }

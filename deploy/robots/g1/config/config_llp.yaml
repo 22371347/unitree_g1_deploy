@@ -1,0 +1,130 @@
+# =====================================================================
+#  LLP 深度学生策略预设 (config_llp.yaml)
+#  启动(仿真): ./g1_ctrl -n lo -c config_llp.yaml
+#  启动(实机): ./g1_ctrl -c config_llp.yaml
+# =====================================================================
+#  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 感知策略(Llp)
+#  与默认 config.yaml 的唯一区别：多了 Llp 状态及其切换条件。
+#
+#  LLP 策略相关资产：
+#   (1) 单 ONNX：config/policy/llp/exported/policy.onnx
+#       (obs[1,12672] -> action[1,29]，normalizer 已折叠)
+#   (2) 部署参数：config/policy/llp/params/deploy.yaml
+#       (29 维关节映射/PD/q_default、速度指令范围、7 项观测 × 4 帧)
+#   (3) 深度来源：/dev/shm/llp_depth_shm (float32, 48x64, 行优先, 米制, 30Hz)
+#       仿真由 unitree_mujoco 发布；实机使用同契约的真深度源
+#
+#  观测: depth_image(4×48×64) | velocity_command | projected_gravity
+#        | base_ang_vel | joint_pos_rel | joint_vel | last_action（各 4 帧）
+#  动作: q_target = q_default + 1.0 * action
+#
+#  按键（Llp 用 id 4，键盘 d）：
+#   键盘  a=Passive   b=FixStand   c=Velocity   d=Llp
+#         进入 Llp 后使用方向键/摇杆给速度指令（↑前 ↓后 ←/→横移 q/e转向）
+#   手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> Llp     LT+B -> Passive(急停)
+# =====================================================================
+
+# ---------------------------------------------------------------------
+#  键盘字母 -> 状态名（可选；不写则用 CtrlFSM 内置默认映射）
+# ---------------------------------------------------------------------
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Llp
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # LLP 深度学生策略（type: Llp -> State_Llp）
+    # id 4 = 设计时预留给自定义策略的序号，对应键盘 d
+    Llp:
+      id: 4
+      type: Llp
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      3,3,3,3,3,3,
+      3,3,3,3,3,3,
+      3,3,3,
+      3,3,3,3,3,3,3,
+      3,3,3,3,3,3,3,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Llp: RB + Y.on_pressed
+    kp: [
+      100,100,100,150,40,40,
+      100,100,100,150,40,40,
+      200,200,200,
+      40,40,40,40,40,40,40,
+      40,40,40,40,40,40,40,
+    ]
+    kd: [
+      2,2,2,4,2,2,
+      2,2,2,4,2,2,
+      5,5,5,
+      10,10,10,10,10,10,10,
+      10,10,10,10,10,10,10,
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [ -0.1, 0,0,0.3,-0.2,0,
+        -0.1, 0,0,0.3,-0.2,0,
+        0,0,0,
+        0.35, 0.18,0,0.87,0,0,0,
+        0.35,-0.18,0,0.87,0,0,0
+      ]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Llp: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- LLP 深度学生策略（type: Llp -> State_Llp）----
+  # 键盘 d 或 手柄 R1 + Y 切入；进入后方向键/摇杆给速度指令
+  Llp:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/llp
+    depth_shm: llp_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
+    disable_depth: false        # true -> 喂全量程深度（A/B 测试用）
+    depth_noise: false          # true -> 复现训练深度噪声（σ=0.0025+0.01d + 尺度抖动）
+#    bad_orientation_limit: 1.0  # 倾角超限(rad)回 Passive
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

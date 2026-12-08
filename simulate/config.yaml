@@ -20,3 +20,16 @@ joystick_bits: 16 # Some game controllers may only have 8-bit accuracy
 print_scene_information: 1 # Print link, joint and sensors information of robot
 
 enable_elastic_band: 0 # Virtual spring band, used for lifting h1
+
+# ---- 障碍物（启动时二选一；命令行可覆盖）----
+#   llp  : 0.4(厚x) × 5(长y) × 0.6(高z) m 长方体，近侧边距原点 obstacle_dist
+#   php  : php_field_terrain.xml 实验室实测地形
+#   none : 纯平地
+# 命令行示例：./unitree_mujoco -o php
+#             ./unitree_mujoco -o llp --obstacle-dist 4.0
+#             ./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length 5 --obstacle-height 0.6
+obstacle: "llp"
+obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米
+obstacle_thick: 0.4     # LLP 箱厚度 (x)
+obstacle_length: 5.0    # LLP 箱长度 (y)
+obstacle_height: 0.6    # LLP 箱高度 (z)

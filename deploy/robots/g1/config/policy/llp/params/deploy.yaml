@@ -1,0 +1,126 @@
+# ============================================================
+# LLP (LightLP 深度学生 / C2_8000) 部署配置
+#
+# 模型: exported/policy.onnx
+#   输入 obs[1, 12672]（原始未归一化观测，normalizer 已折叠进图）
+#   输出 action[1, 29]
+#
+# 观测拼接顺序（**顺序错一位不会报错，只会行为乱**）：
+#   depth_image(4帧×48×64=12288) | velocity_command(3×4) | projected_gravity(3×4)
+#   | base_ang_vel(3×4) | joint_pos_rel(29×4) | joint_vel(29×4) | last_action(29×4)
+#   每一项内部的 4 帧都是 oldest → newest（term-major，deploy 里 use_gym_history 必须缺省/false）
+#
+# 深度: 48x64（HxW，行优先），米制 clip(0,5)/5，30Hz 更新；
+#       来源 /dev/shm/llp_depth_shm（unitree_mujoco 发布，实机换成真深度源即可）
+#
+# 元数据来源: deploy_spec.json（训练 run 的 env.yaml/agent.yaml 快照）
+# ============================================================
+
+# 关节ID映射：policy 关节序（= P1_JOINT_ORDER / IsaacLab articulation 序）
+#             -> Unitree G1 29dof 硬件（DDS）电机序号
+joint_ids_map: [0, 6, 12,  1, 7, 13,  2, 8, 14,  3, 9,
+                15, 22,  4, 10,  16, 23,  5, 11,  17, 24,
+                18, 25,  19, 26,  20, 27,  21, 28]
+
+# 控制周期 (50 Hz = sim.dt 0.005 x decimation 4)
+step_dt: 0.02
+
+# 关节刚度 kp（policy 顺序，deploy_spec.per_joint）
+stiffness: [
+  40.179, 40.179, 40.179, 99.098, 99.098, 28.501,
+  40.179, 40.179, 28.501, 99.098, 99.098,
+  14.251, 14.251, 28.501, 28.501, 14.251, 14.251, 28.501, 28.501,
+  14.251, 14.251, 14.251, 14.251, 14.251, 14.251,
+  16.778, 16.778, 16.778, 16.778
+]
+
+# 关节阻尼 kd（policy 顺序）
+damping: [
+  2.558, 2.558, 2.558, 6.309, 6.309, 1.814,
+  2.558, 2.558, 1.814, 6.309, 6.309,
+  0.907, 0.907, 1.814, 1.814, 0.907, 0.907, 1.814, 1.814,
+  0.907, 0.907, 0.907, 0.907, 0.907, 0.907,
+  1.068, 1.068, 1.068, 1.068
+]
+
+# 默认关节位置（policy 顺序）
+default_joint_pos: [
+  -0.312, -0.312, 0.000, 0.000, 0.000, 0.000,
+  0.000, 0.000, 0.000, 0.669, 0.669,
+  0.200, 0.200, -0.363, -0.363, 0.200, -0.200, 0.000, 0.000,
+  0.000, 0.000, 0.600, 0.600, 0.000, 0.000,
+  0.000, 0.000, 0.000, 0.000
+]
+
+# 速度指令范围（loco 路由训练分布：vx[-0.5,1.0] vy[-1,1] wz[-1.57,1.57]）
+# ⚠️ 越障训练时的指令是 vx≈0.77→1.0；把上限降到 1.0 以下会让策略收不到
+#    训练分布内的“助跑速度”，越障表现会明显变差。
+commands:
+  base_velocity:
+    ranges:
+      lin_vel_x: [-0.5, 1.0]
+      lin_vel_y: [-1.0, 1.0]
+      ang_vel_z: [-1.57, 1.57]
+
+# ============================================================
+# 动作映射: q_target = action * 1.0 + default_joint_pos（clip=None）
+# ============================================================
+actions:
+  JointPositionAction:
+    clip: null
+    joint_names: [.*]
+    joint_ids: null
+    scale: [
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0
+    ]
+    offset: [
+      -0.312, -0.312, 0.000, 0.000, 0.000, 0.000,
+      0.000, 0.000, 0.000, 0.669, 0.669,
+      0.200, 0.200, -0.363, -0.363, 0.200, -0.200, 0.000, 0.000,
+      0.000, 0.000, 0.600, 0.600, 0.000, 0.000,
+      0.000, 0.000, 0.000, 0.000
+    ]
+
+# ============================================================
+# 观测: 7 项，书写顺序 = 拼接顺序；每项 history_length=4
+# 组名自动为 "obs"（首项带 params），匹配 ONNX 输入名
+# ============================================================
+observations:
+  # 深度帧: State_Llp.cpp 里的 llp_depth_image（48x64 单帧，manager 负责 4 帧历史）
+  llp_depth_image:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4
+  velocity_commands:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4
+  projected_gravity:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4
+  base_ang_vel:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4
+  joint_pos_rel:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4
+  joint_vel_rel:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4
+  last_action:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 4

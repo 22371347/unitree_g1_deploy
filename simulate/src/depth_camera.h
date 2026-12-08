@@ -37,6 +37,18 @@ inline constexpr double kFar      = 3.0;    // non-hit / out-of-range sentinel
 inline constexpr double kRenderHz = 10.0;
 inline constexpr const char* kCameraName = "d435i_depth";
 
+// ---- Second stream: LLP depth student (C2_8000) -------------------------
+//   torso_link, offset_pos=(0.048127, 0.015, 0.437030) m,
+//   quat (wxyz) = (0.62433823, 0.33196653, -0.33196653, -0.62433823)
+//   == 34 deg down-pitch in MuJoCo camera frame, fovy 70 deg,
+//   64x48, max range 5.0 m, 30 Hz (policy runs at 50 Hz).
+inline constexpr const char* kLlpShmName    = "llp_depth_shm";
+inline constexpr const char* kLlpCameraName = "llp_depth";
+inline constexpr int    kLlpWidth    = 64;
+inline constexpr int    kLlpHeight   = 48;
+inline constexpr double kLlpFar      = 5.0;
+inline constexpr double kLlpRenderHz = 30.0;
+
 // Create a hidden offscreen GL context (shares GLFW with the viewer, but its own
 // window+context).  MUST be called from the main thread BEFORE the physics
 // thread starts, so that the physics thread can take ownership of it later.
@@ -47,12 +59,12 @@ bool PrepareContext();
 // (physics) thread, build the mjrContext / mjvScene and create the shm block.
 // Must be called once after the model is loaded, from the thread that will call
 // MaybeUpdate().
-void Init(const mjModel* m);
+void Init(mjModel* m);
 
-// Render one depth frame (rate-limited to kRenderHz) and publish it to shared
+// Render one depth frame (rate-limited per stream) and publish it to shared
 // memory.  Must be called from the physics thread right after a step, while the
-// simulator mutex is held (it reads mjModel/mjData).
-void MaybeUpdate(const mjModel* m, mjData* d);
+// simulator mutex is held (it reads/writes mjModel/mjData).
+void MaybeUpdate(mjModel* m, mjData* d);
 
 // Release the GL resources and unlink the shared-memory block.
 void Shutdown();

@@ -241,6 +241,7 @@ cd deploy/robots/g1/build
 ./g1_ctrl -n lo -c config_fight1.yaml    # 仿真，fight1（WBT）策略
 ./g1_ctrl -n lo -c config_AMP.yaml       # 仿真，AMP 策略
 ./g1_ctrl -n lo -c config_php.yaml       # 仿真，PHP 感知跑酷策略
+./g1_ctrl -n lo -c config_llp.yaml       # 仿真，LLP 深度学生策略
 ./g1_ctrl -c config_fight1.yaml          # 实机（默认 DDS 配置）
 ```
 
@@ -308,6 +309,28 @@ cd deploy/robots/g1/build
 > 上面的 `./g1_ctrl -n lo` 加载的是默认 `config.yaml`。若要跑某个预设（如 PHP），
 > 加上 `-c`：`./g1_ctrl -n lo -c config_php.yaml`。
 
+**障碍物切换（启动参数）**：场景里同时存在「PHP 实验室地形」和「LLP 越障箱」两套，
+`unitree_mujoco` 启动时按参数二选一（另一套会被物理禁用且不参与深度渲染），
+默认值写在 `simulate/config.yaml` 的 `obstacle` 段：
+
+```bash
+cd simulate/build
+./unitree_mujoco -o llp                                   # 默认：LLP 箱（0.4x5x0.6 m，近边距原点 3.0 m）
+./unitree_mujoco -o php                                   # PHP 实验室实测地形
+./unitree_mujoco -o none                                  # 纯平地
+./unitree_mujoco -o llp --obstacle-dist 20.0               # 近侧边距机器人原点 4.0 m
+./unitree_mujoco -o llp --obstacle-thick 0.4 \
+                 --obstacle-length 5.0 --obstacle-height 0.6   # 自定义箱体尺寸
+```
+
+- `--obstacle-dist` 指的是**近侧边**到机器人原点（世界 `x=0`）的距离；箱体中心会放在
+  `dist + thick/2`，底面贴地。
+- LLP 箱参数与训练契约一致（`sim/g1_contract.py`：0.4 × 5 × 0.6 m），改尺寸/距离后
+  深度图里的障碍位置会同步变化，可用来测不同起手距离。
+- 参数也可写在 `simulate/config.yaml` 里（`obstacle / obstacle_dist / obstacle_thick /
+  obstacle_length / obstacle_height`），命令行优先。
+
+
 > [!NOTE]
 > `-n` / `--network` 指定 DDS 网络接口。仿真时用 `lo`（本机回环）。
 
@@ -361,6 +384,61 @@ cd deploy/robots/g1/build
 
 > [!NOTE]
 > 深度共享内存 `depth_raw_shm` 由 `unitree_mujoco` 创建；若先启动 `g1_ctrl` 再启动仿真，进入 PHP 时会自动重连该 shm。
+
+#### 4.2.1 LLP 深度学生策略（config_llp.yaml / State_Llp）
+
+`LLP`（LightLP 深度学生，ckpt C2_8000）与本框架的 PHP 是**两套不同契约**，因此使用独立的
+`State_Llp`（不复用 `State_Php`）：
+
+- **观测（12672）**：7 项 × 4 帧（term-major，每项内部 oldest→newest）
+  `depth_image(4×48×64=12288) | velocity_command(12) | projected_gravity(12) | base_ang_vel(12)
+  | joint_pos_rel(116) | joint_vel(116) | last_action(116)`。
+  由 `deploy.yaml` 的 7 个观测项 + `history_length: 4` 自动拼成；**不要**开启 `use_gym_history`
+  （那会变成“按帧”布局，与训练不一致）。
+- **动作**：`q_target = q_default + 1.0 * action`（29 维），PD 逐关节（deploy_spec 原值）。
+- **关节顺序**：policy 序 = IsaacLab articulation 序（腰在 2/5/8），
+  `joint_ids_map = [0,6,12,1,7,13,2,8,14,3,9,15,22,4,10,16,23,5,11,17,24,18,25,19,26,20,27,21,28]`。
+- **深度**：`48×64`（H×W，行优先、顶行在前），米制 `clip(0,5)/5`，30Hz 更新。
+  仿真侧由 `scene_g1.xml` 的 `<camera name="llp_depth">`（torso_link，下俯 34°，fovy 70°）
+  渲染并写入 `/dev/shm/llp_depth_shm`；**与 PHP 的 `d435i_depth`/`depth_raw_shm` 并存**，互不影响。
+  实机换成同契约（64×48 float32 米制、顶行在前）的真深度源即可。
+- **速度指令**：直接用摇杆（`vx=ly, vy=-lx, wz=-rx`，范围见 deploy.yaml 的 `commands`）。
+- **配置项**（`config_llp.yaml` 的 `FSM.Llp`）：`depth_shm`、`disable_depth`（喂全量程，A/B）、
+  `depth_noise`（复现训练深度噪声：σ=0.0025+0.01d + 尺度抖动）、`bad_orientation_limit`。
+
+```bash
+# 仿真：先起 unitree_mujoco（会创建 depth_raw_shm 与 llp_depth_shm），再：
+cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_llp.yaml
+# 键盘 d / 手柄 RB+Y 进入；方向键或摇杆给速度指令
+```
+
+> 障碍物默认就是 LLP 箱（`./unitree_mujoco -o llp`，近侧边距原点 3.0 m），
+> 可用 `--obstacle-dist` 调整；详见 §4.2 的“障碍物切换”。
+
+
+> 启动时会打印 `[State_Llp] obs dim OK: 12672`；若维度不符会报错提示检查 term 顺序/历史布局。
+
+**深度自遮挡（已修正）**：LLP 相机在 `torso_link` 内部，GL 渲染会取“最近表面”，
+实测第 6–7 行（整行、4.17% 像素）命中的是自身躯干（≈0.014 m）；训练侧 raycaster 用
+`min_distance=0.05` 会丢弃这类命中并看到背景。现在 LLP 流渲染前会临时隐藏
+`torso_link` 的全部 geom（渲染后立刻恢复，不影响查看器与 PHP 流），使深度语义与训练一致。
+
+**实时深度查看器**（读取与策略输入同源的 `/dev/shm/llp_depth_shm`）：
+
+```bash
+# 仿真/g1_ctrl 运行中，另开一个终端
+python3 scripts/llp_depth_viewer.py                 # 窗口：近=白、远=黑，8x 放大
+python3 scripts/llp_depth_viewer.py --color --scale 10   # 伪彩色（近=暖色）
+python3 scripts/llp_depth_viewer.py --dump /tmp/llp_depth  # 同时每 30 帧存 PNG
+python3 scripts/llp_depth_viewer.py --no-window      # ssh 无 GUI：只打印统计
+```
+
+- 终端会周期打印 `d_min / mean / far% / center / top / bot` 并给出
+  “方向 OK（下近上远）/ 疑似上下翻转”的判定（俯视相机应满足下方更近）。
+- `g1_ctrl` 侧也会每 2 s 打印一次
+  `depth min=… mean=… far=…% top=… bot=…`（`[State_Llp]`），可与查看器互相印证。
+
+
 
 
 #### 4.3 实机部署
@@ -481,9 +559,13 @@ PHP的按键为R1+Y
 终端1：
 cd ~/g1_ws/unitree_rl_mjlab/simulate/build
 ./unitree_mujoco 
+终端1带障碍物：
+./unitree_mujoco -o llp --obstacle-dist 20.0 
 终端2：
 cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
 ./g1_ctrl -n lo
-
+终端3深度：
+cd ~/g1_ws/unitree_rl_mjlab
+python3 scripts/llp_depth_viewer.py
 
 

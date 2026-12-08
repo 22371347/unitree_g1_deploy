@@ -156,6 +156,14 @@
             <camera name="d435i_depth" pos="0.01 0.01 0.44"
                     quat="0.60290764 0.37585401 -0.362958 -0.60290764"
                     fovy="58.5953"/>
+            <!-- ===== LLP 深度学生相机 (C2_8000) =====
+                 torso 系 offset_pos=(0.048127, 0.015, 0.437030) m，下俯 34°
+                 （四元数为 MuJoCo 相机系等价表示，见 g1_contract.camera_quat_mujoco）；
+                 fovy=70°；48x64，量程 5.0 m，30Hz；发布到 /dev/shm/llp_depth_shm。
+                 与上面的 PHP/d435i 相机互相独立，两个都在时两路深度都会发布。 -->
+            <camera name="llp_depth" pos="0.048127 0.015 0.437030"
+                    quat="0.62433823 0.33196653 -0.33196653 -0.62433823"
+                    fovy="70.0"/>
             <!-- ===== 深度相机探测范围可视化（D435i: HFOV 89.5°, near 0.3/far 3.0, 附于 torso z+0.44m 下俯 27°）=====
                  group=4 + contype/conaffinity=0 + density=0 : 仅可视化，不参与碰撞；
                  深度渲染只画 group0/1，故不会把视锥当成障碍物。 -->
@@ -595,7 +603,12 @@
                → 下行 0.45 / 0.30 / 0.15 → 地面；31cm 箱体在 x 10.75~13.75（宽 2.0 m）；
                两侧栏杆（立柱+横杆 5x5 cm，高 0.80 m）。
          想换回简单障碍：把本行改成注释，并取消下方 php_pad_stack 的注释。 -->
-    <include file="php_field_terrain.xml"/>
+    <!-- 用一层 anchor body 包住 include：MuJoCo 的 <include> 只插入被包含文件
+         根元素的**子节点**（php_field_terrain.xml 的根是 <body name="terrain">），
+         因此地形 geom 会落到这个 anchor body 下，运行时可按 body 名整体开关。 -->
+    <body name="php_field_anchor" pos="0 0 0">
+      <include file="php_field_terrain.xml"/>
+    </body>
 
     <!-- ============================================================
          越障测试障碍物（静态刚体，直接在 worldbody 下、无 body -> 固定不可移动）
@@ -623,5 +636,14 @@
     <!-- 旧版两块 0.5x0.5m 软垫（0.30 m 高），复现历史测试时取消注释 -->
     <!-- <geom type="box" name="pad_left"  pos="1.6 -0.25 0.15" size="0.25 0.25 0.15" rgba="0.25 0.55 0.85 1" friction="1.2 0.02 0.001"/> -->
     <!-- <geom type="box" name="pad_right" pos="1.6  0.25 0.15" size="0.25 0.25 0.15" rgba="0.25 0.55 0.85 1" friction="1.2 0.02 0.001"/> -->
+
+    <!-- ===== LLP 越障箱（LightLP 深度学生 C2_8000 训练口径）=====
+         0.4 m 厚(x) × 5 m 长(y) × 0.6 m 高(z)，横在 +x 前方，中心在 y=0。
+         默认近侧边距机器人原点 3.0 m（size/pos 运行时由 unitree_mujoco 的
+         --obstacle/--obstacle-dist/--obstacle-thick|length|height 覆盖）：
+           x0 = dist, 中心 x = dist + thick/2, 中心 z = height/2
+         这里给的是默认值（dist=3.0），仅作 XML 预览用；实际以启动参数为准。 -->
+    <geom name="llp_vault_box" type="box" pos="3.2 0 0.3" size="0.2 2.5 0.3"
+          rgba="0.75 0.55 0.30 1"/>
   </worldbody>
 </mujoco>

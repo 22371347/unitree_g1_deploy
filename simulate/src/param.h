@@ -26,6 +26,16 @@ inline struct SimulationConfig
     int enable_elastic_band;
     int band_attached_link = 0;
 
+    // ---- obstacle preset (runtime, see src/obstacle.h) ----
+    //   llp  : 0.4(x)x5(y)x0.6(z) m 长方体，近侧边距原点 obstacle_dist
+    //   php  : php_field_terrain.xml（实验室实测地形）
+    //   none : 只留平地
+    std::string obstacle = "llp";
+    double obstacle_dist = 3.0;     // near-edge distance from origin (m)
+    double obstacle_thick = 0.4;    // x size (m)
+    double obstacle_length = 5.0;   // y size (m)
+    double obstacle_height = 0.6;   // z size (m)
+
     void load_from_yaml(const std::string &filename)
     {
         auto cfg = YAML::LoadFile(filename);
@@ -41,6 +51,13 @@ inline struct SimulationConfig
             joystick_bits = cfg["joystick_bits"].as<int>();
             print_scene_information = cfg["print_scene_information"].as<int>();
             enable_elastic_band = cfg["enable_elastic_band"].as<int>();
+
+            // 可选：障碍物配置（缺省用结构体默认值）
+            if (cfg["obstacle"]) obstacle = cfg["obstacle"].as<std::string>();
+            if (cfg["obstacle_dist"]) obstacle_dist = cfg["obstacle_dist"].as<double>();
+            if (cfg["obstacle_thick"]) obstacle_thick = cfg["obstacle_thick"].as<double>();
+            if (cfg["obstacle_length"]) obstacle_length = cfg["obstacle_length"].as<double>();
+            if (cfg["obstacle_height"]) obstacle_height = cfg["obstacle_height"].as<double>();
         }
         catch(const std::exception& e)
         {
@@ -63,6 +80,11 @@ inline po::variables_map helper(int argc, char** argv)
         ("network,n", po::value<std::string>(&config.interface), "DDS network interface; -n eth0")
         ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
         ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
+        ("obstacle,o", po::value<std::string>(&config.obstacle), "Obstacle preset: llp | php | none; -o php")
+        ("obstacle-dist", po::value<double>(&config.obstacle_dist), "Obstacle near-edge distance from origin (m); --obstacle-dist 3.0")
+        ("obstacle-thick", po::value<double>(&config.obstacle_thick), "LLP box thickness (x, m); --obstacle-thick 0.4")
+        ("obstacle-length", po::value<double>(&config.obstacle_length), "LLP box length (y, m); --obstacle-length 5.0")
+        ("obstacle-height", po::value<double>(&config.obstacle_height), "LLP box height (z, m); --obstacle-height 0.6")
     ;
 
     po::variables_map vm;

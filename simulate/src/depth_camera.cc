@@ -1,5 +1,6 @@
 #include "depth_camera.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -13,23 +14,57 @@
 namespace depth_camera {
 namespace {
 
+// Geom group hidden by mjv_defaultOption (only 0/1/2 are rendered / seen by depth).
+constexpr int kHiddenGroup = 5;
+
+// ---------------------------------------------------------------------------
+// Stream table: one entry per published depth source.
+// ---------------------------------------------------------------------------
+struct StreamCfg {
+  const char* shm_name;
+  const char* camera_name;
+  int         width;
+  int         height;
+  float       far_sentinel;   // value written for misses / out-of-range
+  double      hz;
+  // Body whose geoms are hidden while rendering this stream.  The camera sits
+  // inside the torso shell; training uses a ray caster with min_distance=0.05
+  // which discards such self-hits and sees the world behind.  GL renders the
+  // closest surface instead, so hide the mount body's geoms to match.
+  const char* hide_body;
+};
+
+const StreamCfg kStreams[] = {
+    {kShmName,    kCameraName,    kWidth,    kHeight,
+     static_cast<float>(kFar),    kRenderHz,  nullptr},
+    {kLlpShmName, kLlpCameraName, kLlpWidth, kLlpHeight,
+     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link"},
+};
+constexpr int kNumStreams = static_cast<int>(sizeof(kStreams) / sizeof(kStreams[0]));
+
+struct StreamState {
+  depth_shm::Writer shm;
+  int               cam_id = -1;
+  mjvCamera         cam;
+  mjrContext        con;      // own offscreen buffers (fixed per-stream size)
+  bool              con_ready = false;
+  std::vector<float> raw;     // W*H raw depth buffer (reverse-Z, [0,1])
+  std::vector<int>  hidden_geoms;   // geoms temporarily hidden while rendering
+  std::vector<int>  hidden_groups;  // their original geom groups
+  std::chrono::steady_clock::time_point last;
+  bool              ready = false;
+};
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
-depth_shm::Writer g_shm;
-
 GLFWwindow* g_win = nullptr;      // hidden offscreen window + its own GL context
 bool        g_ctx_ready = false;  // hidden context created (main thread)
 bool        g_ready = false;      // mjrContext + scene built, publishing enabled
 
-mjrContext g_con;
 mjvScene   g_scn;
 mjvOption  g_opt;
-mjvCamera  g_cam;
-int        g_cam_id = -1;
-
-std::vector<float> g_norm;        // W*H raw depth buffer (reverse-Z, [0,1])
-std::chrono::steady_clock::time_point g_last;
+StreamState g_streams[kNumStreams];
 
 // Hyperbolic inverse-projection coefficients (mirrors mujoco.Renderer).
 float g_coef_c = 0.0f;
@@ -37,14 +72,63 @@ float g_coef_d = 0.0f;
 float g_far_m = 0.0f;
 float g_near_m = 0.0f;
 
-inline bool Due(std::chrono::steady_clock::time_point now) {
+inline bool Due(std::chrono::steady_clock::time_point now,
+                std::chrono::steady_clock::time_point& last, double hz) {
   const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-      std::chrono::duration<double>(1.0 / kRenderHz));
-  if (g_last.time_since_epoch().count() == 0) return true;   // first frame
-  return (now - g_last) >= period;
+      std::chrono::duration<double>(1.0 / hz));
+  if (last.time_since_epoch().count() == 0) return true;   // first frame
+  return (now - last) >= period;
+}
+
+// Render one stream through its camera and publish to its shm block.
+void PublishOne(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg) {
+  mjr_setBuffer(mjFB_OFFSCREEN, &s.con);
+
+  // Hide the camera's mount body (e.g. torso_link) so that rays that would hit
+  // the robot's own shell see the world behind — same semantics as the training
+  // ray caster's min_distance=0.05.
+  for (size_t i = 0; i < s.hidden_geoms.size(); ++i) {
+    m->geom_group[s.hidden_geoms[i]] = kHiddenGroup;
+  }
+  mjv_updateScene(m, d, &g_opt, nullptr, &s.cam, mjCAT_ALL, &g_scn);
+  for (size_t i = 0; i < s.hidden_geoms.size(); ++i) {
+    m->geom_group[s.hidden_geoms[i]] = s.hidden_groups[i];
+  }
+
+  // Extra depth precision at long range (as mujoco.Renderer does).
+  g_scn.flags[mjRND_SEGMENT] = 1;
+  g_scn.flags[mjRND_IDCOLOR] = 1;
+
+  const mjrRect rect{0, 0, cfg.width, cfg.height};
+  mjr_render(rect, &g_scn, &s.con);
+  mjr_readPixels(nullptr, s.raw.data(), rect, &s.con);
+
+  g_scn.flags[mjRND_SEGMENT] = 0;
+  g_scn.flags[mjRND_IDCOLOR] = 0;
+
+  // Reverse-Z -> metric image-plane depth (metres).
+  // NOTE: GL framebuffers are bottom-up, so mjr_readPixels gives row 0 = BOTTOM.
+  // The shm contract (row 0 = TOP) is satisfied by flipping vertically here.
+  float* out = s.shm.data();
+  const double far_thresh = 0.99 * static_cast<double>(g_far_m);
+  for (int row = 0; row < cfg.height; ++row) {
+    const int src_row = cfg.height - 1 - row;
+    for (int col = 0; col < cfg.width; ++col) {
+      const int src = src_row * cfg.width + col;
+      const double ndc = static_cast<double>(s.raw[src]);
+      const double z = static_cast<double>(g_coef_d) / (ndc + static_cast<double>(g_coef_c));
+      // Misses read the global far plane; treat them as "maximally far" so the
+      // policy-side preprocessing clamps them to the stream's far sentinel.
+      out[row * cfg.width + col] =
+          (!std::isfinite(z) || z <= 0.0 || z >= far_thresh)
+              ? cfg.far_sentinel
+              : static_cast<float>(z);
+    }
+  }
 }
 
 }  // namespace
+
 
 // ---------------------------------------------------------------------------
 // PrepareContext: main-thread GL setup (hidden window + context)
@@ -79,18 +163,44 @@ bool PrepareContext() {
 // ---------------------------------------------------------------------------
 // Init: bind the offscreen context to the physics thread and build the renderer
 // ---------------------------------------------------------------------------
-void Init(const mjModel* m) {
-  // The shared-memory block is created unconditionally so the policy side can
+void Init(mjModel* m) {
+  // The shared-memory blocks are created unconditionally so the policy side can
   // attach (and see a constant far plane) even if rendering is unavailable.
-  g_norm.assign(static_cast<size_t>(kWidth) * kHeight, 0.0f);
-  g_shm.Create(kShmName, g_norm.size() * sizeof(float));
-  g_last = std::chrono::steady_clock::time_point{};
+  for (int i = 0; i < kNumStreams; ++i) {
+    auto& s = g_streams[i];
+    const auto& cfg = kStreams[i];
+    s.raw.assign(static_cast<size_t>(cfg.width) * cfg.height, 0.0f);
+    s.shm.Create(cfg.shm_name, s.raw.size() * sizeof(float));
+    // Start from "all far" so a consumer attaching before the first render (or
+    // when rendering is unavailable) sees no obstacle instead of 0 m.
+    if (s.shm.ok()) {
+      std::fill(s.shm.data(), s.shm.data() + s.raw.size(), cfg.far_sentinel);
+    }
+    s.last = std::chrono::steady_clock::time_point{};
+    s.ready = false;
+    s.cam_id = mj_name2id(m, mjOBJ_CAMERA, cfg.camera_name);
+    if (s.cam_id < 0) {
+      std::printf("[depth_camera] WARNING: camera '%s' not found in the model; stream '%s' disabled\n",
+                  cfg.camera_name, cfg.shm_name);
+    }
 
-  g_cam_id = mj_name2id(m, mjOBJ_CAMERA, kCameraName);
-  if (g_cam_id < 0) {
-    std::printf("[depth_camera] WARNING: camera '%s' not found in the model; depth disabled\n",
-                kCameraName);
-    return;
+    // Record which geoms belong to the mount body (hidden per stream).
+    s.hidden_geoms.clear();
+    s.hidden_groups.clear();
+    if (cfg.hide_body) {
+      const int bid = mj_name2id(m, mjOBJ_BODY, cfg.hide_body);
+      if (bid < 0) {
+        std::printf("[depth_camera] WARNING: hide_body '%s' not found for stream '%s'\n",
+                    cfg.hide_body, cfg.shm_name);
+      } else {
+        const int lo = m->body_geomadr[bid];
+        const int n = m->body_geomnum[bid];
+        for (int g = lo; g < lo + n; ++g) {
+          s.hidden_geoms.push_back(g);
+          s.hidden_groups.push_back(m->geom_group[g]);
+        }
+      }
+    }
   }
 
   if (!g_ctx_ready || !g_win) {
@@ -102,16 +212,21 @@ void Init(const mjModel* m) {
   // Take ownership of the offscreen context on this (physics) thread.
   glfwMakeContextCurrent(g_win);
 
-  mjr_makeContext(m, &g_con, mjFONTSCALE_150);
-  g_con.readDepthMap = mjDEPTH_ZEROFAR;   // reversed-Z, same as mujoco.Renderer
-  mjr_setBuffer(mjFB_OFFSCREEN, &g_con);
+  // One mjrContext per stream: each keeps its own fixed-size offscreen
+  // buffers, so alternating 106x60 (PHP) and 64x48 (LLP) does not trigger an
+  // offscreen reallocation on every frame.
+  for (int i = 0; i < kNumStreams; ++i) {
+    auto& s = g_streams[i];
+    const auto& cfg = kStreams[i];
+    mjr_makeContext(m, &s.con, mjFONTSCALE_150);
+    s.con.readDepthMap = mjDEPTH_ZEROFAR;   // reversed-Z, same as mujoco.Renderer
+    s.con_ready = true;
+    mjr_resizeOffscreen(cfg.width, cfg.height, &s.con);
+    mjr_setBuffer(mjFB_OFFSCREEN, &s.con);
+  }
 
   mjv_defaultOption(&g_opt);
   g_opt.geomgroup[4] = 0;                 // group 4 = FOV visualisation only
-
-  mjv_defaultCamera(&g_cam);
-  g_cam.type = mjCAMERA_FIXED;
-  g_cam.fixedcamid = g_cam_id;
 
   mjv_makeScene(m, &g_scn, 2000);
 
@@ -132,53 +247,36 @@ void Init(const mjModel* m) {
   g_coef_d = static_cast<float>(-0.5) * g_coef_d;
 
   g_ready = true;
-  std::printf("[depth_camera] camera '%s' (id=%d) ready | clip [%.4f, %.2f] m | render %dx%d @ %.0f Hz\n",
-              kCameraName, g_cam_id, g_near_m, g_far_m, kWidth, kHeight, kRenderHz);
+
+  for (int i = 0; i < kNumStreams; ++i) {
+    auto& s = g_streams[i];
+    const auto& cfg = kStreams[i];
+    if (s.cam_id < 0) continue;
+    mjv_defaultCamera(&s.cam);
+    s.cam.type = mjCAMERA_FIXED;
+    s.cam.fixedcamid = s.cam_id;
+    s.ready = true;
+    std::printf("[depth_camera] stream '%s' camera '%s' (id=%d) ready | clip [%.4f, %.2f] m | "
+                "render %dx%d @ %.0f Hz\n",
+                cfg.shm_name, cfg.camera_name, s.cam_id, g_near_m, g_far_m,
+                cfg.width, cfg.height, cfg.hz);
+  }
   std::fflush(stdout);
 }
 
 // ---------------------------------------------------------------------------
 // MaybeUpdate: render + publish (physics thread, simulator mutex held)
 // ---------------------------------------------------------------------------
-void MaybeUpdate(const mjModel* m, mjData* d) {
+void MaybeUpdate(mjModel* m, mjData* d) {
   if (!g_ready) return;
   const auto now = std::chrono::steady_clock::now();
-  if (!Due(now)) return;
-  g_last = now;
-
-  mjv_updateScene(m, d, &g_opt, nullptr, &g_cam, mjCAT_ALL, &g_scn);
-
-  // Extra depth precision at long range (as mujoco.Renderer does).
-  g_scn.flags[mjRND_SEGMENT] = 1;
-  g_scn.flags[mjRND_IDCOLOR] = 1;
-
-  const mjrRect rect{0, 0, kWidth, kHeight};
-  mjr_render(rect, &g_scn, &g_con);
-  mjr_readPixels(nullptr, g_norm.data(), rect, &g_con);
-
-  g_scn.flags[mjRND_SEGMENT] = 0;
-  g_scn.flags[mjRND_IDCOLOR] = 0;
-
-  // Reverse-Z -> metric image-plane depth (metres).
-  // NOTE: GL framebuffers are bottom-up, so mjr_readPixels gives row 0 = BOTTOM.
-  // The shm contract (and the D435i training pipeline) is row 0 = TOP, so flip
-  // vertically here — this mirrors `out[:] = np.flipud(out)` in
-  // mujoco/rendering/classic/renderer.py.
-  float* out = g_shm.data();
-  const double far_thresh = 0.99 * static_cast<double>(g_far_m);
-  for (int row = 0; row < kHeight; ++row) {
-    const int src_row = kHeight - 1 - row;
-    for (int col = 0; col < kWidth; ++col) {
-      const int src = src_row * kWidth + col;
-      const double ndc = static_cast<double>(g_norm[src]);
-      const double z = static_cast<double>(g_coef_d) / (ndc + static_cast<double>(g_coef_c));
-      // Misses read the global far plane; treat them as "maximally far" so the
-      // policy-side preprocessing clamps them to kFar (same as holosoma).
-      out[row * kWidth + col] =
-          (!std::isfinite(z) || z <= 0.0 || z >= far_thresh)
-              ? static_cast<float>(kFar)
-              : static_cast<float>(z);
-    }
+  for (int i = 0; i < kNumStreams; ++i) {
+    auto& s = g_streams[i];
+    const auto& cfg = kStreams[i];
+    if (!s.ready) continue;
+    if (!Due(now, s.last, cfg.hz)) continue;
+    s.last = now;
+    PublishOne(m, d, s, cfg);
   }
 }
 
@@ -188,8 +286,13 @@ void MaybeUpdate(const mjModel* m, mjData* d) {
 void Shutdown() {
   if (g_ready) {
     mjv_freeScene(&g_scn);
-    mjr_freeContext(&g_con);
     g_ready = false;
+  }
+  for (int i = 0; i < kNumStreams; ++i) {
+    if (g_streams[i].con_ready) {
+      mjr_freeContext(&g_streams[i].con);
+      g_streams[i].con_ready = false;
+    }
   }
   if (g_win) {
     glfwMakeContextCurrent(nullptr);
@@ -197,8 +300,11 @@ void Shutdown() {
     g_win = nullptr;
     g_ctx_ready = false;
   }
-  g_shm.Close();
-  g_shm.Unlink();
+  for (int i = 0; i < kNumStreams; ++i) {
+    g_streams[i].shm.Close();
+    g_streams[i].shm.Unlink();
+    g_streams[i].ready = false;
+  }
   std::printf("[depth_camera] shutdown\n");
   std::fflush(stdout);
 }
