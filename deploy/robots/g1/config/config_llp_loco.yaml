@@ -6,8 +6,8 @@
 #  与 config_llp.yaml 的区别：command_mode = stick（摇杆/键盘），用于平地站立/移动。
 #  config_llp.yaml 的 world_x（恒定向世界 +X + 航向纠偏）是越障训练轨迹，不是平地 loco。
 # =====================================================================
-#  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 感知策略(Llp)
-#  与默认 config.yaml 的唯一区别：多了 Llp 状态及其切换条件。
+#  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 平地 loco 策略(Llp, stick)。
+#  与默认 config.yaml 一致，作为显式别名保留。
 #
 #  LLP 策略相关资产：
 #   (1) 单 ONNX：config/policy/llp/exported/policy.onnx

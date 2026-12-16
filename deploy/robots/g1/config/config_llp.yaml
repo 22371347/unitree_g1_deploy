@@ -1,10 +1,13 @@
 # =====================================================================
 #  LLP 深度学生策略预设 (config_llp.yaml)
-#  启动(仿真): ./g1_ctrl -n lo -c config_llp.yaml
+#  启动(仿真): ./unitree_mujoco -o llp_train && ./g1_ctrl -n lo -c config_llp.yaml
 #  启动(实机): ./g1_ctrl -c config_llp.yaml
 # =====================================================================
-#  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 感知策略(Llp)
-#  与默认 config.yaml 的唯一区别：多了 Llp 状态及其切换条件。
+#  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 越障策略(Llp, world_x)。
+#  默认 config.yaml / config_llp_loco.yaml 是同一 C2 策略的平地 stick 版本；
+#  本预设的 Llp 用 command_mode: world_x（自动向世界 +X 前进 + 航向纠偏），
+#  **方向键/摇杆不参与**，且 box_near_x/pass_x 按 `-o llp_train` 填写。
+#  若用 `-o llp`（近边 3.0 m），请同时把 box_near_x 改 3.0、pass_x 改 3.9。
 #
 #  LLP 策略相关资产：
 #   (1) 单 ONNX：config/policy/llp/exported/policy.onnx
@@ -20,7 +23,8 @@
 #
 #  按键（Llp 用 id 4，键盘 d）：
 #   键盘  a=Passive   b=FixStand   c=Velocity   d=Llp
-#         进入 Llp 后使用方向键/摇杆给速度指令（↑前 ↓后 ←/→横移 q/e转向）
+#         world_x 越障：进入后自动向世界 +X 前进/航向纠偏，方向键不参与；
+#         平地站立/键盘移动请用 config.yaml 或 config_llp_loco.yaml。
 #   手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> Llp     LT+B -> Passive(急停)
 # =====================================================================
 

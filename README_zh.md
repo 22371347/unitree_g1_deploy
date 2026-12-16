@@ -431,15 +431,17 @@ cd simulate/build
   `depth_noise`（复现训练深度噪声：σ=0.0025+0.01d + 尺度抖动）、`bad_orientation_limit`。
 
 ```bash
-# 平地 loco（默认 config.yaml 就是 LLP/C2 平地 loco 预设；d 进入 Llp）
+# 平地 loco（默认 config.yaml / config_llp_loco.yaml，command_mode=stick）
 cd deploy/robots/g1/build && ./g1_ctrl -n lo
-# 越障 world_x 路线（config_llp.yaml）：
+# 越障 world_x（config_llp.yaml，自动向世界+X，方向键不参与；需 -o llp_train）
 cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_llp.yaml
-# 键盘 d / 手柄 RB+Y 进入；方向键或摇杆给速度指令
+# 键盘 d / 手柄 RB+Y 进入；平地 stick 才用方向键/摇杆给速度指令
 ```
 
-> 障碍物默认就是 LLP 箱（`./unitree_mujoco -o llp`，近侧边距原点 3.0 m），
-> 可用 `--obstacle-dist` 调整；详见 §4.2 的“障碍物切换”。
+> **`-o llp` 与 `-o llp_train` 不是一回事**：`-o llp` 是默认近边 3.0 m 的通用箱；
+> `-o llp_train` 才是训练一致的摆放（近边 8.017 m、箱长 10 m）。`config_llp.yaml` 的
+> `world_x` 的 `box_near_x=8.017` / `pass_x=8.917` 是按 `llp_train` 填的；若用 `-o llp`，
+> 请把这两个值改为 3.0 / 3.9（文件注释已写明），否则越障时机不对，容易倒。
 
 
 > 启动时会打印 `[State_Llp] obs dim OK: 12672`；若维度不符会报错提示检查 term 顺序/历史布局。
