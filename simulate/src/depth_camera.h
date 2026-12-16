@@ -26,6 +26,7 @@
 #pragma once
 
 #include <mujoco/mujoco.h>
+#include <string>
 
 namespace depth_camera {
 
@@ -74,6 +75,11 @@ inline constexpr double kZxRenderHz = 30.0;
 // window+context).  MUST be called from the main thread BEFORE the physics
 // thread starts, so that the physics thread can take ownership of it later.
 // Returns true on success; on failure depth publishing is disabled.
+// Select which depth streams are rendered.  Spec is "all" or a comma-separated
+// subset of php,llp,g1depth,zx.  Disabled streams still create their shm but are
+// never rendered (avoids saturating software GL when several policies are present).
+void ConfigureStreams(const std::string& spec);
+
 bool PrepareContext();
 
 // Resolve the camera element, bind the offscreen context to the calling

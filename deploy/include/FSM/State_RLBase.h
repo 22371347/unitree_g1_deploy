@@ -33,6 +33,12 @@ public:
         }
 
         env->robot->update();
+        // Seed processed_actions = q_default before the policy thread starts;
+        // otherwise the FSM loop would command q=0 with full stiffness.
+        {
+            std::vector<float> zero_action(env->robot->data.joint_ids_map.size(), 0.0f);
+            env->action_manager->process_action(zero_action);
+        }
         // Start policy thread
         policy_thread_running = true;
         policy_thread = std::thread([this]{
@@ -43,6 +49,12 @@ public:
             // Initialize timing
             auto sleepTill = clock::now() + dt;
             env->reset();
+            // Seed processed_actions = q_default while the policy thread has not
+            // yet produced its first action (otherwise q=0 would be commanded).
+            {
+                std::vector<float> zero_action(env->robot->data.joint_ids_map.size(), 0.0f);
+                env->action_manager->process_action(zero_action);
+            }
 
             while (policy_thread_running)
             {

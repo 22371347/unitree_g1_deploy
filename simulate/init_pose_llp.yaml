@@ -1,0 +1,13 @@
+# Initial pose for the flat-ground LLP/C2 sim2sim.
+# root_pos is the pelvis world position; joints are in the G1 29-DoF model order.
+# This is the policy's default_joint_pos (deploy.yaml) at the standing pelvis height
+# 0.7585 m.  Without it the simulator starts at q=0 (straight legs) and the robot
+# can fall under Passive before the policy is entered.
+root_pos: [0.0, 0.0, 0.7585]
+joints: [
+  -0.312, 0, 0, 0.669, -0.363, 0,
+  -0.312, 0, 0, 0.669, -0.363, 0,
+  0, 0, 0, 0.2, 0.2, 0,
+  0.6, 0, 0, 0, 0.2, -0.2,
+  0, 0.6, 0, 0, 0
+]

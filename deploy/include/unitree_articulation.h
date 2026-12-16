@@ -4,6 +4,8 @@
 #pragma once
 
 #include "isaaclab/assets/articulation/articulation.h"
+#include "sim2real_diag.h"
+#include <eigen3/Eigen/Geometry>
 
 namespace unitree
 {
@@ -52,6 +54,28 @@ public:
         for(int i(0); i< data.joint_ids_map.size(); i++) {
             data.joint_pos[i] = lowstate->msg_.motor_state()[data.joint_ids_map[i]].q();
             data.joint_vel[i] = lowstate->msg_.motor_state()[data.joint_ids_map[i]].dq();
+        }
+
+        // ---- diagnostic: encoder zero bias (default off) ----
+        if (sim2real::diag.has_q_bias())
+        {
+            const auto& bias = sim2real::diag.q_bias;
+            for (size_t i = 0; i < data.joint_pos.size() && i < bias.size(); ++i)
+            {
+                data.joint_pos[i] += bias[i];
+            }
+        }
+
+        // ---- diagnostic: IMU mounting rotation (default off) ----
+        if (sim2real::diag.has_imu_rot)
+        {
+            const float d2r = 3.14159265358979323846f / 180.0f;
+            const Eigen::Quaternionf qoff =
+                Eigen::AngleAxisf(sim2real::diag.imu_yaw_deg * d2r, Eigen::Vector3f::UnitZ()) *
+                Eigen::AngleAxisf(sim2real::diag.imu_pitch_deg * d2r, Eigen::Vector3f::UnitY()) *
+                Eigen::AngleAxisf(sim2real::diag.imu_roll_deg * d2r, Eigen::Vector3f::UnitX());
+            data.projected_gravity_b = qoff * data.projected_gravity_b;
+            data.root_ang_vel_b = qoff * data.root_ang_vel_b;
         }
     }
 

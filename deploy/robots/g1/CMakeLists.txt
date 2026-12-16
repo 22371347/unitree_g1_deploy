@@ -57,3 +57,6 @@ add_library(${PROJECT_NAME}_lib ${ADD_SRC_LIST})
 link_libraries(${PROJECT_NAME}_lib)
 
 add_executable(g1_ctrl main.cpp)
+
+# Read-only LowState inspector for sim2real joint-zero / pose checks.
+add_executable(g1_read_lowstate tools/read_lowstate.cpp)

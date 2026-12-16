@@ -12,6 +12,8 @@
 #include "State_Fight2.h"
 #include "State_Backflip.h"
 #include "g1_health_logger.h"
+#include <chrono>
+#include <thread>
 
 std::unique_ptr<LowCmd_t> FSMState::lowcmd = nullptr;
 std::shared_ptr<LowState_t> FSMState::lowstate = nullptr;
@@ -58,11 +60,30 @@ int main(int argc, char** argv)
 
     // Initialize FSM
     auto fsm = std::make_unique<CtrlFSM>(param::config["FSM"]);
-    fsm->start();
+    int start_state_id = 0;
+    if (!sim2real::diag.start_state.empty())
+    {
+        if (!FSMStringMap.right.count(sim2real::diag.start_state))
+        {
+            spdlog::error("--start-state '{}' is not registered in this config", sim2real::diag.start_state);
+            std::exit(1);
+        }
+        start_state_id = FSMStringMap.right.at(sim2real::diag.start_state);
+    }
+    fsm->start(start_state_id);
 
     std::cout << "Press [L2 + Up] to enter FixStand mode.\n";
     std::cout << "And then press [R2 + A] to start controlling the robot.\n";
     std::cout << "And then press [R1 + A] to custom policy.\n";
+
+    if (sim2real::diag.run_duration_s > 0.0)
+    {
+        spdlog::info("sim2real diag: running for {:.2f} s", sim2real::diag.run_duration_s);
+        std::this_thread::sleep_for(std::chrono::duration<double>(sim2real::diag.run_duration_s));
+        spdlog::info("sim2real diag: duration elapsed, exiting");
+        spdlog::default_logger()->flush();
+        std::_Exit(0);
+    }
 
     while (true)
     {

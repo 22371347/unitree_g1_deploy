@@ -65,6 +65,55 @@ bool ReadOdomX(float& x)
     return std::isfinite(x);
 }
 
+// Optional simulation-time clock published by the MuJoCo simulator.  Read-only,
+// one float (seconds).  When present the policy loop can run at exactly 50 Hz of
+// simulation time instead of being coupled to wall-clock jitter / DDS ticks.
+float* g_simtime_shm = nullptr;
+constexpr size_t SIMTIME_BYTES = sizeof(float);
+uint32_t* g_policy_ready_shm = nullptr;
+constexpr size_t POLICY_READY_BYTES = sizeof(uint32_t);
+
+void AttachPolicyReady()
+{
+    if (g_policy_ready_shm) return;
+    int fd = shm_open("llp_policy_ready_shm", O_RDWR, 0);
+    if (fd < 0) return;
+    void* p = mmap(nullptr, POLICY_READY_BYTES, PROT_READ | PROT_WRITE,
+                   MAP_SHARED, fd, 0);
+    ::close(fd);
+    if (p == MAP_FAILED) return;
+    g_policy_ready_shm = static_cast<uint32_t*>(p);
+}
+
+void DetachPolicyReady()
+{
+    if (g_policy_ready_shm)
+    {
+        munmap(g_policy_ready_shm, POLICY_READY_BYTES);
+        g_policy_ready_shm = nullptr;
+    }
+}
+
+void AttachSimTime()
+{
+    if (g_simtime_shm) return;
+    int fd = shm_open("llp_simtime_shm", O_RDONLY, 0);
+    if (fd < 0) return;
+    void* p = mmap(nullptr, SIMTIME_BYTES, PROT_READ, MAP_SHARED, fd, 0);
+    ::close(fd);
+    if (p == MAP_FAILED) return;
+    g_simtime_shm = static_cast<float*>(p);
+}
+
+void DetachSimTime()
+{
+    if (g_simtime_shm)
+    {
+        munmap(g_simtime_shm, SIMTIME_BYTES);
+        g_simtime_shm = nullptr;
+    }
+}
+
 } // anonymous namespace
 
 // ============================================================================
@@ -164,6 +213,16 @@ namespace mdp
 
 REGISTER_OBSERVATION(llp_velocity_command)
 {
+    // Diagnostic fixed command (default off keeps stick / world_x unchanged).
+    if (sim2real::diag.fixed_cmd)
+    {
+        if (env->episode_length < sim2real::diag.command_start_steps)
+            return std::vector<float>{0.0f, 0.0f, 0.0f};
+        return std::vector<float>{sim2real::diag.cmd_vx,
+                                  sim2real::diag.cmd_vy,
+                                  sim2real::diag.cmd_wz};
+    }
+
     auto& d = env->robot->data;
     if (!g_cmd_world_x) {
         float ly = 0.0f, lx = 0.0f, rx = 0.0f;
@@ -216,12 +275,31 @@ namespace mdp
 
 REGISTER_OBSERVATION(llp_depth_image)
 {
-    (void)env;
     (void)params;
 
     if (g_disable_depth) {
         // A/B 测试：喂"全是量程上限"的深度（归一化后全 1.0）
         return std::vector<float>(DEPTH_FRAME_DIM, 1.0f);
+    }
+
+    // Diagnostic: hold each depth frame for a 30 fps stream while the policy runs
+    // at 50 Hz.  Disabled by default (depth_hold_hz == 0 -> refresh every step).
+    static long last_depth_bucket = -1;
+    static long last_depth_step = -1;
+    if (sim2real::diag.has_depth_hold())
+    {
+        const long ep = static_cast<long>(env->episode_length.load());
+        if (ep == 0 || ep < last_depth_step) last_depth_bucket = -1;
+        const double policy_hz = 1.0 / env->step_dt;
+        const long bucket = static_cast<long>(
+            std::floor(static_cast<double>(ep) *
+                       sim2real::diag.depth_hold_hz / policy_hz));
+        last_depth_step = ep;
+        if (bucket == last_depth_bucket)
+        {
+            return g_norm_frame;
+        }
+        last_depth_bucket = bucket;
     }
 
     // 拷贝原始米制深度（无 shm 时填量程上限）
@@ -340,7 +418,16 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
     registered_checks.emplace_back(
         std::make_pair(
             [this, limit]() -> bool {
-                return isaaclab::mdp::bad_orientation(env.get(), limit);
+                const bool bad = isaaclab::mdp::bad_orientation(env.get(), limit);
+                if (bad)
+                {
+                    spdlog::info("[State_Llp] bad_orientation limit={:.3f} gravity=({:.3f},{:.3f},{:.3f})",
+                                 limit,
+                                 env->robot->data.projected_gravity_b[0],
+                                 env->robot->data.projected_gravity_b[1],
+                                 env->robot->data.projected_gravity_b[2]);
+                }
+                return bad;
             },
             FSMStringMap.right.at("Passive")));
 }
@@ -348,18 +435,46 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
 void State_Llp::enter()
 {
     AttachDepth(g_shm_name);
+    AttachPolicyReady();
+    if (sim2real::diag.sim_time_sync)
+    {
+        AttachSimTime();
+        if (g_simtime_shm)
+            spdlog::info("[State_Llp] using shared-memory sim clock for timing");
+        else
+            spdlog::warn("[State_Llp] sim clock shm unavailable; falling back to LowState tick");
+    }
 
     // set gain（joint_ids_map: policy 顺序 -> 硬件顺序）
     for (int i = 0; i < static_cast<int>(env->robot->data.joint_stiffness.size()); ++i) {
         int hw_idx = static_cast<int>(env->robot->data.joint_ids_map[i]);
-        lowcmd->msg_.motor_cmd()[hw_idx].kp() = env->robot->data.joint_stiffness[i];
-        lowcmd->msg_.motor_cmd()[hw_idx].kd() = env->robot->data.joint_damping[i];
+        lowcmd->msg_.motor_cmd()[hw_idx].kp() =
+            env->robot->data.joint_stiffness[i] * sim2real::diag.kp_scale;
+        lowcmd->msg_.motor_cmd()[hw_idx].kd() =
+            env->robot->data.joint_damping[i] * sim2real::diag.kd_scale;
         lowcmd->msg_.motor_cmd()[hw_idx].dq() = 0;
         lowcmd->msg_.motor_cmd()[hw_idx].tau() = 0;
     }
 
     env->robot->update();
+    {
+        const auto& q = FSMState::lowstate->msg_.imu_state().quaternion();
+        spdlog::info("[State_Llp] raw imu quat=({:.4f},{:.4f},{:.4f},{:.4f}) projected_g=({:.3f},{:.3f},{:.3f})",
+                     q[0], q[1], q[2], q[3],
+                     env->robot->data.projected_gravity_b[0],
+                     env->robot->data.projected_gravity_b[1],
+                     env->robot->data.projected_gravity_b[2]);
+    }
     env->reset();
+    // Reset leaves the processed action at *zero*, not at q_default.  The FSM
+    // thread starts writing processed_actions immediately, so without this the
+    // motors would briefly be commanded to q=0 with full stiffness before the
+    // first policy step.  Seed the action with zero *raw* action so
+    // processed_actions = q_default, matching training/Python reset.
+    {
+        std::vector<float> zero_action(env->robot->data.joint_ids_map.size(), 0.0f);
+        env->action_manager->process_action(zero_action);
+    }
 
     // 启动前自检：观测维度必须是 12672，错一位（顺序/历史布局）会静默出错
     {
@@ -388,7 +503,48 @@ void State_Llp::enter()
         auto last_t0 = clock::now();
         double hz_acc = 0.0;
         int hz_n = 0;
+        const uint32_t step_ms = static_cast<uint32_t>(
+            std::lround(env->step_dt * 1000.0));
+        auto read_sim_tick = [&]() -> uint32_t {
+            if (g_simtime_shm)
+            {
+                return static_cast<uint32_t>(
+                    std::llround(static_cast<double>(*g_simtime_shm) * 1000.0));
+            }
+            std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
+            return FSMState::lowstate->msg_.tick();
+        };
+        uint32_t next_tick = 0;
+        if (sim2real::diag.sim_time_sync)
+        {
+            // First policy step is at the current state (like the training/Python
+            // reset step); subsequent steps are 20 ms of simulation time apart.
+            next_tick = read_sim_tick();
+        }
+        int diag_policy_step = 0;
         while (policy_thread_running) {
+            // Diagnostic: gate each policy step on the simulator's LowState tick
+            // so the policy runs at exactly 50 Hz of *simulation* time.
+            if (sim2real::diag.sim_time_sync)
+            {
+                uint32_t now_tick = 0;
+                while (policy_thread_running)
+                {
+                    now_tick = read_sim_tick();
+                    if (now_tick >= next_tick) break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                // If the simulator jumped by more than one control period, drop
+                // missed ticks instead of bursting several steps at once.
+                if (now_tick >= next_tick + step_ms) next_tick = now_tick;
+            }
+            if (!sim2real::diag.dump_obs_prefix.empty() && diag_policy_step < 50)
+            {
+                uint32_t logged_tick = read_sim_tick();
+                spdlog::info("[policy] step={} tick={} ({:.3f}s)",
+                             diag_policy_step + 1, logged_tick, logged_tick * 1e-3);
+            }
+            ++diag_policy_step;
             auto t0 = clock::now();
             try {
                 env->step();
@@ -397,17 +553,32 @@ void State_Llp::enter()
                 policy_thread_running = false;
                 break;
             }
+            if (!sim2real::diag.dump_obs_prefix.empty() && diag_policy_step <= 50)
+            {
+                const double env_ms =
+                    std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+                spdlog::info("[policy] step={} env.step={:.2f}ms inf={:.2f}ms",
+                             diag_policy_step, env_ms,
+                             env->last_inference_s.load() * 1e3);
+            }
             double inst = std::chrono::duration<double>(t0 - last_t0).count();
             last_t0 = t0;
             if (inst > 1e-6) {
                 hz_acc += 1.0 / inst;
                 if (++hz_n >= 50) { g_policy_hz.store(hz_acc / hz_n); hz_acc = 0.0; hz_n = 0; }
             }
-            // 固定节拍：落后就丢弃错过的节拍，不补跑
-            auto now = clock::now();
-            if (next < now) next = now;
-            std::this_thread::sleep_until(next);
-            next += dt;
+            if (sim2real::diag.sim_time_sync)
+            {
+                next_tick += step_ms;
+            }
+            else
+            {
+                // 固定节拍：落后就丢弃错过的节拍，不补跑
+                auto now = clock::now();
+                if (next < now) next = now;
+                std::this_thread::sleep_until(next);
+                next += dt;
+            }
         }
     });
 }
@@ -416,8 +587,21 @@ void State_Llp::run()
 {
     auto action = env->action_manager->processed_actions();
     const auto& map = env->robot->data.joint_ids_map;
+    const auto& bias = sim2real::diag.q_bias;
     for (size_t i = 0; i < map.size(); ++i) {
-        lowcmd->msg_.motor_cmd()[map[i]].q() = action[i];
+        float q_target = action[i];
+        // Encoder-zero diagnostic: a constant b shifts both the measurement and
+        // the physical equilibrium, so compensate it on the command side too.
+        if (!bias.empty() && i < bias.size()) q_target -= bias[i];
+        lowcmd->msg_.motor_cmd()[map[i]].q() = q_target;
+    }
+
+    // Handshake: the first action has now been written to LowCmd.  The
+    // simulator may release physics only after this point.
+    if (g_policy_ready_shm && env->episode_length.load() > 0 &&
+        *g_policy_ready_shm == 0)
+    {
+        *g_policy_ready_shm = 1;
     }
 
     static int dbg_cnt = 0;
@@ -447,12 +631,15 @@ void State_Llp::run()
             top_sum += g_raw_frame[c];
             bot_sum += g_raw_frame[(h - 1) * w + c];
         }
-        spdlog::info("[State_Llp] hz={:.1f} depth={} stick=({:.2f},{:.2f},{:.2f}) | "
-                     "|a|max={:.2f} angvel={:.2f} | depth min={:.2f} mean={:.2f} far={:.0%} top={:.2f} bot={:.2f}",
-                     g_policy_hz.load(), (g_depth_shm ? 1 : 0), ly, lx, rx,
+        spdlog::info("[State_Llp] hz={:.1f} step={} sim_t={:.3f} depth={} stick=({:.2f},{:.2f},{:.2f}) | "
+                     "|a|max={:.2f} angvel={:.2f} | depth min={:.2f} mean={:.2f} far={:.0f}% top={:.2f} bot={:.2f}",
+                     g_policy_hz.load(), env->episode_length.load(),
+                     (g_simtime_shm ? static_cast<double>(*g_simtime_shm)
+                                    : lowstate->msg_.tick() * 1e-3),
+                     (g_depth_shm ? 1 : 0), ly, lx, rx,
                      amax, std::sqrt(av[0] * av[0] + av[1] * av[1] + av[2] * av[2]),
                      dmin, dsum / static_cast<float>(DEPTH_FRAME_DIM),
-                     static_cast<float>(far_n) / static_cast<float>(DEPTH_FRAME_DIM),
+                     100.0f * static_cast<float>(far_n) / static_cast<float>(DEPTH_FRAME_DIM),
                      top_sum / static_cast<float>(w), bot_sum / static_cast<float>(w));
     }
 }
@@ -464,4 +651,6 @@ void State_Llp::exit()
         policy_thread.join();
     }
     DetachDepth();
+    DetachSimTime();
+    DetachPolicyReady();
 }

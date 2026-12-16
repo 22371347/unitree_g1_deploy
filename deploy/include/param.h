@@ -15,6 +15,10 @@
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <memory>
 #include <iomanip>
+#include <fstream>
+#include <sstream>
+
+#include "sim2real_diag.h"
 
 /* ---------- logger ---------- */
 namespace spdlog
@@ -132,11 +136,93 @@ inline po::variables_map helper(int argc, char** argv)
         ("log", "record log file")
         ("network,n", po::value<std::string>()->default_value(""), "dds network interface")
         ("config,c", po::value<std::string>()->default_value("config.yaml"), "config file name under config/ dir (e.g. --config=config_fight.yaml)")
+        // ---- sim2real diagnostics (defaults = normal deployment) ----
+        ("cmd", po::value<std::vector<float>>()->multitoken(),
+         "fixed velocity command: --cmd vx vy wz (m/s, m/s, rad/s)")
+        ("cmd-start-steps", po::value<int>(&sim2real::diag.command_start_steps)->default_value(0),
+         "hold zero command for this many policy steps (50 Hz -> 100 = 2 s)")
+        ("start-state", po::value<std::string>(&sim2real::diag.start_state)->default_value(""),
+         "enter this FSM state immediately after start, e.g. Llp")
+        ("duration", po::value<double>(&sim2real::diag.run_duration_s)->default_value(0.0),
+         "run this long then exit (s); 0 = run forever")
+        ("q-bias-file", po::value<std::string>(),
+         "29 comma/space separated joint encoder biases (policy joint order)")
+        ("imu-rpy", po::value<std::vector<float>>()->multitoken(),
+         "IMU mounting offset in degrees: --imu-rpy roll pitch yaw")
+        ("depth-hold-hz", po::value<double>(&sim2real::diag.depth_hold_hz)->default_value(0.0),
+         "hold depth frames at this rate (e.g. 30 for 30 fps); 0 = every policy step")
+        ("kp-scale", po::value<double>(&sim2real::diag.kp_scale)->default_value(1.0),
+         "multiply all joint stiffness gains by this factor")
+        ("kd-scale", po::value<double>(&sim2real::diag.kd_scale)->default_value(1.0),
+         "multiply all joint damping gains by this factor")
+        ("action-delay", po::value<int>(&sim2real::diag.action_delay_steps)->default_value(0),
+         "action pipeline delay in policy steps (20 ms each)")
+        ("obs-delay", po::value<int>(&sim2real::diag.obs_delay_steps)->default_value(0),
+         "observation pipeline delay in policy steps (20 ms each)")
+        ("trace", po::value<std::string>(&sim2real::diag.trace_path)->default_value(""),
+         "optional controller CSV trace path")
+        ("dump-obs", po::value<std::string>(&sim2real::diag.dump_obs_prefix)->default_value(""),
+         "dump first policy observation/action to <prefix>_obs.bin and _action.bin")
+        ("zero-action", po::bool_switch(&sim2real::diag.zero_action),
+         "ignore policy output and command q_default (plant/PD stand test)")
+        ("sim-time-sync", po::bool_switch(&sim2real::diag.sim_time_sync),
+         "step the policy on LowState tick (50 Hz sim time) instead of wall clock")
         ;
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
     po::notify(vm);
+
+    if (vm.count("cmd"))
+    {
+        const auto cmd = vm["cmd"].as<std::vector<float>>();
+        if (cmd.size() != 3)
+        {
+            spdlog::error("--cmd needs exactly 3 values: vx vy wz");
+            std::exit(1);
+        }
+        sim2real::diag.fixed_cmd = true;
+        sim2real::diag.cmd_vx = cmd[0];
+        sim2real::diag.cmd_vy = cmd[1];
+        sim2real::diag.cmd_wz = cmd[2];
+    }
+    if (vm.count("imu-rpy"))
+    {
+        const auto rpy = vm["imu-rpy"].as<std::vector<float>>();
+        if (rpy.size() != 3)
+        {
+            spdlog::error("--imu-rpy needs exactly 3 values: roll pitch yaw (degrees)");
+            std::exit(1);
+        }
+        sim2real::diag.has_imu_rot = true;
+        sim2real::diag.imu_roll_deg = rpy[0];
+        sim2real::diag.imu_pitch_deg = rpy[1];
+        sim2real::diag.imu_yaw_deg = rpy[2];
+    }
+    if (vm.count("q-bias-file"))
+    {
+        const std::string path = vm["q-bias-file"].as<std::string>();
+        std::ifstream f(path);
+        if (!f)
+        {
+            spdlog::error("cannot open --q-bias-file '{}'", path);
+            std::exit(1);
+        }
+        std::string line, all;
+        while (std::getline(f, line)) { all += line; all += ' '; }
+        for (char& c : all) { if (c == ',' || c == '[' || c == ']') c = ' '; }
+        std::istringstream iss(all);
+        std::vector<float> bias;
+        float v;
+        while (iss >> v) bias.push_back(v);
+        if (bias.size() != 29)
+        {
+            spdlog::error("--q-bias-file needs 29 values, got {}", bias.size());
+            std::exit(1);
+        }
+        sim2real::diag.q_bias = bias;
+        spdlog::info("q_bias loaded from {} (29 values)", path);
+    }
 
     if (vm.count("help"))
     {

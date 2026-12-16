@@ -93,10 +93,21 @@ public:
         spdlog::info("FSM: keyboard map: {}", desc);
     }
 
-    void start() 
+    void start(int initial_state_id = 0) 
     {
-        // Start From State_Passive
+        // Start From State_Passive unless a specific initial state was requested.
         currentState = states[0];
+        if (initial_state_id != 0)
+        {
+            for (auto & s : states)
+            {
+                if (s->isState(initial_state_id))
+                {
+                    currentState = s;
+                    break;
+                }
+            }
+        }
         currentState->enter();
 
         fsm_thread_ = std::make_shared<unitree::common::RecurrentThread>(
@@ -151,6 +162,8 @@ private:
             if(currentState->registered_checks[i].first())
             {
                 nextStateMode = currentState->registered_checks[i].second;
+                spdlog::info("FSM: check[{}] triggered in {} -> state id {}",
+                             i, currentState->getStateString(), nextStateMode);
                 break;
             }
         }

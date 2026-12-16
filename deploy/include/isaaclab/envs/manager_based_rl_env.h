@@ -12,7 +12,11 @@
 #include <iostream>
 #include <atomic>
 #include <chrono>
+#include <deque>
+#include <fstream>
+#include <algorithm>
 #include "isaaclab/utils/utils.h"
+#include "sim2real_diag.h"
 
 namespace isaaclab
 {
@@ -57,6 +61,17 @@ public:
         robot->update();
         action_manager->reset();
         observation_manager->reset();
+
+        // Diagnostic pipeline delays (default off -> empty, normal path unchanged).
+        action_delay_queue_.clear();
+        obs_delay_queue_.clear();
+        if (sim2real::diag.action_delay_steps > 0)
+        {
+            const auto zeros = std::vector<float>(
+                action_manager->action().size(), 0.0f);
+            action_delay_queue_.assign(
+                static_cast<size_t>(sim2real::diag.action_delay_steps), zeros);
+        }
     }
 
     void step()
@@ -107,11 +122,76 @@ public:
         }
         
 
+        // ---- diagnostic observation delay (0 = off) ----
+        if (sim2real::diag.obs_delay_steps > 0)
+        {
+            obs_delay_queue_.push_back(obs);
+            if (static_cast<int>(obs_delay_queue_.size()) >
+                sim2real::diag.obs_delay_steps)
+            {
+                obs = std::move(obs_delay_queue_.front());
+                obs_delay_queue_.pop_front();
+            }
+        }
+
+        // Optional dump of the exact first policy input.
+        if (!sim2real::diag.dump_obs_prefix.empty() &&
+            episode_length.load() == 1 && obs.count("obs"))
+        {
+            std::ofstream f(sim2real::diag.dump_obs_prefix + "_obs.bin",
+                            std::ios::binary);
+            f.write(reinterpret_cast<const char*>(obs["obs"].data()),
+                    static_cast<std::streamsize>(obs["obs"].size() * sizeof(float)));
+            spdlog::info("[diag] dumped {} floats to {}_obs.bin",
+                         obs["obs"].size(), sim2real::diag.dump_obs_prefix);
+        }
+        if (!sim2real::diag.dump_obs_prefix.empty() &&
+            episode_length.load() <= 50 && obs.count("obs"))
+        {
+            const std::string path =
+                sim2real::diag.dump_obs_prefix + "_obs_seq.bin";
+            std::ofstream f(path, std::ios::binary |
+                                      (episode_length.load() == 1
+                                           ? std::ios::trunc
+                                           : std::ios::app));
+            const int32_t step = static_cast<int32_t>(episode_length.load());
+            f.write(reinterpret_cast<const char*>(&step), sizeof(step));
+            f.write(reinterpret_cast<const char*>(obs["obs"].data()),
+                    static_cast<std::streamsize>(obs["obs"].size() * sizeof(float)));
+        }
+
         // ===== 执行策略推理 =====        
         auto infer_begin = std::chrono::high_resolution_clock::now();
         auto action = alg->act(obs);
+        if (sim2real::diag.zero_action)
+        {
+            std::fill(action.begin(), action.end(), 0.0f);
+        }
         last_inference_s.store(std::chrono::duration<double>(
             std::chrono::high_resolution_clock::now() - infer_begin).count());
+
+        if (!sim2real::diag.dump_obs_prefix.empty() &&
+            episode_length.load() == 1)
+        {
+            std::ofstream f(sim2real::diag.dump_obs_prefix + "_action.bin",
+                            std::ios::binary);
+            f.write(reinterpret_cast<const char*>(action.data()),
+                    static_cast<std::streamsize>(action.size() * sizeof(float)));
+        }
+        if (!sim2real::diag.dump_obs_prefix.empty() &&
+            episode_length.load() <= 50)
+        {
+            const std::string path =
+                sim2real::diag.dump_obs_prefix + "_actions_seq.bin";
+            std::ofstream f(path, std::ios::binary |
+                                      (episode_length.load() == 1
+                                           ? std::ios::trunc
+                                           : std::ios::app));
+            const int32_t step = static_cast<int32_t>(episode_length.load());
+            f.write(reinterpret_cast<const char*>(&step), sizeof(step));
+            f.write(reinterpret_cast<const char*>(action.data()),
+                    static_cast<std::streamsize>(action.size() * sizeof(float)));
+        }
                 
         // ===== 调试输出：置零输出/打印策略输出 =====
         std::vector<float> locked_action(29, 0.0f);
@@ -133,7 +213,30 @@ public:
             // spdlog::info("[FIXED INPUT] action[0] = {}", action[0]);
         }
         
+        // ---- diagnostic action delay (0 = off) ----
+        if (sim2real::diag.action_delay_steps > 0)
+        {
+            action_delay_queue_.push_back(action);
+            action = action_delay_queue_.front();
+            action_delay_queue_.pop_front();
+        }
+
         action_manager->process_action(action);
+        if (!sim2real::diag.dump_obs_prefix.empty() &&
+            episode_length.load() <= 50)
+        {
+            const auto qtarget = action_manager->processed_actions();
+            const std::string path =
+                sim2real::diag.dump_obs_prefix + "_qtarget_seq.bin";
+            std::ofstream f(path, std::ios::binary |
+                                      (episode_length.load() == 1
+                                           ? std::ios::trunc
+                                           : std::ios::app));
+            const int32_t step = static_cast<int32_t>(episode_length.load());
+            f.write(reinterpret_cast<const char*>(&step), sizeof(step));
+            f.write(reinterpret_cast<const char*>(qtarget.data()),
+                    static_cast<std::streamsize>(qtarget.size() * sizeof(float)));
+        }
     }
 
     float step_dt;
@@ -148,6 +251,10 @@ public:
     std::atomic<double> last_inference_s{0.0};   // 最近一次策略推理耗时（s），供健康日志使用
     float global_phase = 0.0f;
     std::vector<float> command{0.0f, 0.0f, 0.0f}; // 经 max_acceleration 限速后的速度指令
+
+    // Optional pipeline-delay buffers (empty unless the diagnostic flags are set).
+    std::deque<std::vector<float>> action_delay_queue_;
+    std::deque<std::unordered_map<std::string, std::vector<float>>> obs_delay_queue_;
 
 };
 };

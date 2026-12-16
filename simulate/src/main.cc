@@ -17,6 +17,7 @@
 #include "glfw_adapter.h"
 #undef private
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -28,6 +29,10 @@
 #include <new>
 #include <string>
 #include <thread>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <vector>
 
 #include <mujoco/mujoco.h>
 #include "simulate.h"
@@ -36,6 +41,8 @@
 #include "param.h"
 #include "depth_camera.h"
 #include "obstacle.h"
+#include "sim_release.h"
+#include "depth_shm.h"
 
 #define MUJOCO_PLUGIN_DIR "mujoco_plugin"
 #define NUM_MOTOR_IDL_GO 20
@@ -101,11 +108,100 @@ namespace
   // model and data
   mjModel *m = nullptr;
   mjData *d = nullptr;
+  float *g_simtime = nullptr;
+  uint32_t *g_policy_ready = nullptr;
 
   // control noise variables
   mjtNum *ctrlnoise = nullptr;
 
   using Seconds = std::chrono::duration<double>;
+
+  // ---- sim2real diagnostics: initial pose + CSV state trace ----
+  std::ofstream g_trace;
+  double g_trace_next_time = 0.0;
+
+  void OpenTrace(mjModel *model)
+  {
+    if (param::config.trace_file.empty()) return;
+    g_trace.open(param::config.trace_file, std::ios::out);
+    if (!g_trace)
+    {
+      std::printf("[trace] WARNING: cannot open '%s'\n", param::config.trace_file.c_str());
+      return;
+    }
+    const int njoint = model->nq - 7;
+    g_trace << "t,x,y,z,qw,qx,qy,qz,vx,vy,vz,wx,wy,wz";
+    for (int i = 0; i < njoint; ++i) g_trace << ",q" << i;
+    for (int i = 0; i < njoint; ++i) g_trace << ",qd" << i;
+    g_trace << "\n";
+    g_trace.flush();
+    std::printf("[trace] writing %s at %.1f Hz\n",
+                param::config.trace_file.c_str(), param::config.trace_hz);
+  }
+
+  void ApplyInitPose(mjModel *model, mjData *data)
+  {
+    if (param::config.init_pose_file.empty()) return;
+    try
+    {
+      YAML::Node y = YAML::LoadFile(param::config.init_pose_file);
+      const auto root = y["root_pos"].as<std::vector<double>>();
+      const auto joints = y["joints"].as<std::vector<double>>();
+      if (root.size() != 3)
+      {
+        std::printf("[init-pose] WARNING: root_pos must have 3 values\n");
+        return;
+      }
+      data->qpos[0] = root[0];
+      data->qpos[1] = root[1];
+      data->qpos[2] = root[2];
+      data->qpos[3] = 1.0;
+      data->qpos[4] = data->qpos[5] = data->qpos[6] = 0.0;
+
+      const int free_j = mj_name2id(model, mjOBJ_JOINT, "floating_base_joint");
+      std::vector<int> hinge_joints;
+      for (int j = 0; j < model->njnt; ++j)
+      {
+        if (j != free_j) hinge_joints.push_back(j);
+      }
+      if (joints.size() != hinge_joints.size())
+      {
+        std::printf("[init-pose] WARNING: got %zu joint values, model has %zu\n",
+                    joints.size(), hinge_joints.size());
+        return;
+      }
+      for (size_t i = 0; i < hinge_joints.size(); ++i)
+      {
+        data->qpos[model->jnt_qposadr[hinge_joints[i]]] = joints[i];
+      }
+      std::fill(data->qvel, data->qvel + model->nv, 0.0);
+      std::printf("[init-pose] applied %s (%zu joints, root z=%.3f)\n",
+                  param::config.init_pose_file.c_str(), joints.size(), root[2]);
+    }
+    catch (const std::exception &e)
+    {
+      std::printf("[init-pose] WARNING: %s\n", e.what());
+    }
+  }
+
+  void TraceMaybe(mjModel *model, mjData *data)
+  {
+    if (!g_trace.is_open()) return;
+    if (data->time + 1e-9 < g_trace_next_time) return;
+    const int njoint = model->nq - 7;
+    const double qw = data->qpos[3], qx = data->qpos[4],
+                 qy = data->qpos[5], qz = data->qpos[6];
+    g_trace << std::setprecision(9)
+            << data->time << ',' << data->qpos[0] << ',' << data->qpos[1] << ','
+            << data->qpos[2] << ',' << qw << ',' << qx << ',' << qy << ',' << qz
+            << ',' << data->qvel[0] << ',' << data->qvel[1] << ',' << data->qvel[2]
+            << ',' << data->qvel[3] << ',' << data->qvel[4] << ',' << data->qvel[5];
+    for (int i = 0; i < njoint; ++i) g_trace << ',' << data->qpos[7 + i];
+    for (int i = 0; i < njoint; ++i) g_trace << ',' << data->qvel[6 + i];
+    g_trace << "\n";
+    const double hz = param::config.trace_hz > 0.0 ? param::config.trace_hz : 50.0;
+    g_trace_next_time = data->time + 1.0 / hz;
+  }
 
   //---------------------------------------- plugin handling -----------------------------------------
 
@@ -335,6 +431,8 @@ namespace
     // cpu-sim syncronization point
     std::chrono::time_point<mj::Simulate::Clock> syncCPU;
     mjtNum syncSim = 0;
+    bool policy_ready_seen = false;
+    std::chrono::steady_clock::time_point policy_ready_t0;
 
     // ChannelFactory::Instance()->Init(0);
     // UnitreeDds ud(d);
@@ -421,8 +519,36 @@ namespace
         // run only if model is present
         if (m)
         {
-          // running
-          if (sim.run)
+          // running (optionally held at the initial pose until a controller
+          // commands non-zero joint stiffness, e.g. when Llp becomes active)
+          bool held_for_controller =
+              param::config.hold_until_policy && !g_lowcmd_active.load();
+          if (!held_for_controller && param::config.hold_until_policy_ready &&
+              g_policy_ready && *g_policy_ready == 0)
+          {
+            held_for_controller = true;
+          }
+          // Give the DDS bridge time to actually apply the first policy action;
+          // otherwise the first 5 ms physics step may still use the q_default seed.
+          if (param::config.hold_until_policy_ready && g_policy_ready)
+          {
+            if (*g_policy_ready && !held_for_controller)
+            {
+              if (!policy_ready_seen)
+              {
+                policy_ready_seen = true;
+                policy_ready_t0 = std::chrono::steady_clock::now();
+              }
+              const double settle_s = param::config.policy_ready_settle_ms * 1e-3;
+              if (std::chrono::duration<double>(std::chrono::steady_clock::now() - policy_ready_t0).count() < settle_s)
+                held_for_controller = true;
+            }
+            else if (!*g_policy_ready)
+            {
+              policy_ready_seen = false;
+            }
+          }
+          if (sim.run && !held_for_controller)
           {
             bool stepped = false;
 
@@ -467,7 +593,9 @@ namespace
               sim.speed_changed = false;
 
               // run single step, let next iteration deal with timing
-              mj_step(m, d);
+              {
+                mj_step(m, d);
+              }
               stepped = true;
             }
 
@@ -508,7 +636,16 @@ namespace
                 }
 
                 // call mj_step
-                mj_step(m, d);
+                {
+                  std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+                  if (param::config.sync_pd && g_bridge)
+                      g_bridge->ApplyLowCmd();
+                  mj_step(m, d);
+                }
+                // Publish sim time immediately after every physics step so the
+                // controller's 50 Hz sim-time loop sees 5 ms granularity instead
+                // of a coarse jump once per outer loop.
+                if (g_simtime) *g_simtime = static_cast<float>(d->time);
                 stepped = true;
 
                 // break if reset
@@ -522,9 +659,10 @@ namespace
             // save current state to history buffer
             if (stepped)
             {
-              sim.AddToHistory();
+              if (!param::config.headless) sim.AddToHistory();
               // Publish depth from the physics thread (owns mjData here; rate-limited internally).
               depth_camera::MaybeUpdate(m, d);
+              TraceMaybe(m, d);
             }
           }
 
@@ -532,9 +670,17 @@ namespace
           else
           {
             // run mj_forward, to update rendering and joint sliders
-            mj_forward(m, d);
+            {
+              std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+              mj_forward(m, d);
+            }
+            if (g_simtime) *g_simtime = static_cast<float>(d->time);
+            // Still publish depth while the robot is held so the policy/consumer
+            // sees a valid image before the first dynamic step.
+            depth_camera::MaybeUpdate(m, d);
             sim.speed_changed = true;
           }
+          if (g_simtime) *g_simtime = static_cast<float>(d->time);
         }
       } // release std::lock_guard<std::mutex>
     }
@@ -554,7 +700,14 @@ void PhysicsThread(mj::Simulate *sim, const char *filename)
       d = mj_makeData(m);
     if (d)
     {
-      sim->Load(m, d, filename);
+      if (!param::config.headless)
+      {
+        // Simulate::Load waits for the render thread to consume loadrequest;
+        // in headless mode there is no render loop, so skip the UI handshake.
+        sim->Load(m, d, filename);
+      }
+      ApplyInitPose(m, d);
+      OpenTrace(m);
       mj_forward(m, d);
 
       // allocate ctrlnoise
@@ -569,6 +722,15 @@ void PhysicsThread(mj::Simulate *sim, const char *filename)
     {
       sim->LoadMessageClear();
     }
+  }
+
+  if (param::config.start_delay_s > 0.0)
+  {
+    std::printf("[sim] holding physics for %.2f s while controller connects...\n",
+                param::config.start_delay_s);
+    std::fflush(stdout);
+    std::this_thread::sleep_for(
+        std::chrono::duration<double>(param::config.start_delay_s));
   }
 
   PhysicsLoop(*sim);
@@ -610,6 +772,7 @@ void *UnitreeSdk2BridgeThread(void *arg)
   } else {
     interface = std::make_unique<Go2Bridge>(m, d);
   }
+  g_bridge = interface.get();
   interface->start();
   
   while (true)
@@ -694,9 +857,31 @@ int main(int argc, char **argv)
     std::make_unique<mj::GlfwAdapter>(),
     &cam, &opt, &pert, /* is_passive = */ false);
 
+  if (param::config.headless)
+  {
+    // Keep the GLFW window/context (needed for depth) but do not render it.
+    glfwHideWindow(static_cast<mj::GlfwAdapter*>(sim->platform_ui.get())->window_);
+  }
+
+  // Publish simulation time for the controller's optional sim-time-sync mode.
+  // This avoids the jitter of using the DDS LowState tick for timing.
+  static depth_shm::Writer simtime_writer;
+  if (simtime_writer.Create("llp_simtime_shm", sizeof(float)))
+  {
+    *simtime_writer.data() = 0.0f;
+    g_simtime = simtime_writer.data();
+  }
+  static depth_shm::Writer policy_ready_writer;
+  if (policy_ready_writer.Create("llp_policy_ready_shm", sizeof(uint32_t)))
+  {
+    g_policy_ready = reinterpret_cast<uint32_t*>(policy_ready_writer.data());
+    *g_policy_ready = 0;
+  }
+
   // Depth camera: create the hidden offscreen GL context on the main thread
   // (GLFW is initialised by the adapter above) before the physics thread starts;
   // the physics thread takes ownership of it in depth_camera::Init().
+  depth_camera::ConfigureStreams(param::config.depth_stream);
   depth_camera::PrepareContext();
 
   std::thread unitree_thread(UnitreeSdk2BridgeThread, nullptr);
@@ -705,7 +890,19 @@ int main(int argc, char **argv)
   std::thread physicsthreadhandle(&PhysicsThread, sim.get(), param::config.robot_scene.c_str());
   // start simulation UI loop (blocking call)
   glfwSetKeyCallback(static_cast<mj::GlfwAdapter*>(sim->platform_ui.get())->window_,user_key_cb);
-  sim->RenderLoop();
+  if (param::config.headless)
+  {
+    // The physics thread is already running.  Just keep the process alive; the
+    // viewer's RenderLoop is the main CPU consumer in software GL.
+    while (!sim->exitrequest.load())
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+  }
+  else
+  {
+    sim->RenderLoop();
+  }
   physicsthreadhandle.join();
 
   pthread_exit(NULL);

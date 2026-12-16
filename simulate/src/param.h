@@ -58,6 +58,23 @@ inline struct SimulationConfig
     double zx_box_y = 0.0;           // box centre y (m)
     double zx_box_z = -1.0;          // box centre z (m); <0 = bottom on ground
 
+    // ---- diagnostics for the sim2real loco investigation ----
+    // Initial pose YAML: root_pos [x,y,z], joints [29 values in model joint order].
+    std::string init_pose_file;
+    // Optional CSV trace of the robot root/joint state.
+    std::string trace_file;
+    double trace_hz = 50.0;
+    // Hold physics for this many wall-clock seconds while the controller connects
+    // and the policy state becomes active (simulates a robot held before release).
+    double start_delay_s = 0.0;
+    bool hold_until_policy = false;
+    bool hold_until_policy_ready = false;
+    bool headless = false;
+    std::string depth_stream = "llp";  // all | llp | php | g1depth | zx (comma-separated)
+    bool sync_pd = false;  // compute PD in the physics step instead of the async DDS bridge
+    double policy_ready_settle_ms = 20.0;  // hold after first policy action is signalled
+    int bridge_hz = 1000;  // simulated DDS/PD bridge rate (real robot firmware is 1 kHz)
+
     void load_from_yaml(const std::string &filename)
     {
         auto cfg = YAML::LoadFile(filename);
@@ -93,6 +110,7 @@ inline struct SimulationConfig
             if (cfg["zx_box_height"]) zx_box_height = cfg["zx_box_height"].as<double>();
             if (cfg["zx_box_y"]) zx_box_y = cfg["zx_box_y"].as<double>();
             if (cfg["zx_box_z"]) zx_box_z = cfg["zx_box_z"].as<double>();
+            if (cfg["depth_stream"]) depth_stream = cfg["depth_stream"].as<std::string>();
         }
         catch(const std::exception& e)
         {
@@ -133,6 +151,17 @@ inline po::variables_map helper(int argc, char** argv)
         ("zx-box-height", po::value<double>(&config.zx_box_height), "zx box size z (m); default 0.586")
         ("zx-box-y", po::value<double>(&config.zx_box_y), "zx box centre y (m)")
         ("zx-box-z", po::value<double>(&config.zx_box_z), "zx box centre z (m), <0 = bottom on ground")
+        ("init-pose", po::value<std::string>(&config.init_pose_file), "initial pose YAML (root_pos + 29 joint values)")
+        ("trace", po::value<std::string>(&config.trace_file), "write robot state CSV trace to this path")
+        ("trace-hz", po::value<double>(&config.trace_hz), "trace sampling rate (Hz); --trace-hz 50")
+        ("start-delay", po::value<double>(&config.start_delay_s), "hold physics for this many seconds after model load")
+        ("hold-until-policy", po::bool_switch(&config.hold_until_policy), "keep robot at initial pose until LowCmd kp>0")
+        ("hold-until-policy-ready", po::bool_switch(&config.hold_until_policy_ready), "also wait until the first policy action is written")
+        ("headless", po::bool_switch(&config.headless), "skip the interactive viewer rendering loop (depth cameras still run)")
+        ("depth-stream", po::value<std::string>(&config.depth_stream), "render only these depth streams: all|llp|php|g1depth|zx (comma-separated)")
+        ("sync-pd", po::bool_switch(&config.sync_pd), "compute PD torque synchronously in each physics step (training-like actuator)")
+        ("policy-ready-settle-ms", po::value<double>(&config.policy_ready_settle_ms), "hold this many ms after first policy action before releasing physics")
+        ("bridge-hz", po::value<int>(&config.bridge_hz), "simulated DDS/PD bridge rate (Hz); default 1000")
     ;
 
     po::variables_map vm;

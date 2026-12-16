@@ -1,0 +1,19 @@
+#pragma once
+
+class UnitreeSDK2BridgeBase;
+
+#include <atomic>
+#include <mutex>
+
+// Set by the LowCmd bridge as soon as a controller commands a non-zero joint
+// stiffness (i.e. an active stance/policy state).  Used by --hold-until-policy
+// to keep the robot at its initial pose until the controller is actually ready.
+inline std::atomic<bool> g_lowcmd_active{false};
+
+// Serialises the DDS bridge's mjData access with mj_step / mj_forward.
+// Without this the 1 kHz bridge can write d->ctrl or read sensordata in the
+// middle of a physics step.
+inline std::mutex g_mj_mutex;
+
+// Set by the bridge thread; used by the physics thread for synchronous PD.
+inline UnitreeSDK2BridgeBase* g_bridge = nullptr;

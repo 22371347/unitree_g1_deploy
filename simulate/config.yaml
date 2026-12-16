@@ -64,3 +64,7 @@ zx_box_length: 1.044    # 横向宽 (y)
 zx_box_height: 0.586    # 露出地面高 (z)
 zx_box_y: 0.0           # 箱中心 y，米
 zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
+
+# 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
+# all | llp | php | g1depth | zx，可逗号分隔；默认只渲染 LLP（当前 loco 测试）
+depth_stream: "llp"

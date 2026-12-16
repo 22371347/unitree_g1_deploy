@@ -110,6 +110,18 @@ REGISTER_OBSERVATION(last_action)
 
 REGISTER_OBSERVATION(velocity_commands)
 {
+    // Diagnostic fixed command (default off keeps the joystick path unchanged).
+    if (sim2real::diag.fixed_cmd)
+    {
+        if (env->episode_length < sim2real::diag.command_start_steps)
+        {
+            return std::vector<float>{0.0f, 0.0f, 0.0f};
+        }
+        return std::vector<float>{sim2real::diag.cmd_vx,
+                                  sim2real::diag.cmd_vy,
+                                  sim2real::diag.cmd_wz};
+    }
+
     std::vector<float> target(3);
     auto & joystick = env->robot->data.joystick;
 

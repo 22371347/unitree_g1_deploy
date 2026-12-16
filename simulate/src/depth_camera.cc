@@ -1,6 +1,7 @@
 #include "depth_camera.h"
 
 #include <algorithm>
+#include <sstream>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -45,6 +46,10 @@ const StreamCfg kStreams[] = {
      static_cast<float>(kZxFar), kZxRenderHz, nullptr},
 };
 constexpr int kNumStreams = static_cast<int>(sizeof(kStreams) / sizeof(kStreams[0]));
+
+// Bit i = render stream i.  Default: all (backward compatible).
+uint32_t g_enabled_mask = 0xFFFFFFFFu;
+
 
 struct StreamState {
   depth_shm::Writer shm;
@@ -133,6 +138,35 @@ void PublishOne(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg) {
 
 }  // namespace
 
+void ConfigureStreams(const std::string& spec) {
+  if (spec.empty() || spec == "all") {
+    g_enabled_mask = 0xFFFFFFFFu;
+    return;
+  }
+  uint32_t mask = 0;
+  std::stringstream ss(spec);
+  std::string token;
+  while (std::getline(ss, token, ',')) {
+    const auto first = token.find_first_not_of(" \t");
+    if (first == std::string::npos) continue;
+    const auto last = token.find_last_not_of(" \t");
+    token = token.substr(first, last - first + 1);
+    if (token == "all") { mask = 0xFFFFFFFFu; break; }
+    else if (token == "php" || token == kShmName) mask |= 1u << 0;
+    else if (token == "llp" || token == kLlpShmName) mask |= 1u << 1;
+    else if (token == "g1depth" || token == kG1DepthShmName) mask |= 1u << 2;
+    else if (token == "zx" || token == kZxShmName) mask |= 1u << 3;
+    else if (token == "none") { /* nothing */ }
+    else std::printf("[depth_camera] WARNING: unknown depth stream '%s'\n", token.c_str());
+  }
+  if (mask == 0) {
+    std::printf("[depth_camera] WARNING: no valid depth stream in '%s'; enabling all\n", spec.c_str());
+    mask = 0xFFFFFFFFu;
+  }
+  g_enabled_mask = mask;
+}
+
+
 
 // ---------------------------------------------------------------------------
 // PrepareContext: main-thread GL setup (hidden window + context)
@@ -182,6 +216,10 @@ void Init(mjModel* m) {
     }
     s.last = std::chrono::steady_clock::time_point{};
     s.ready = false;
+    if (!(g_enabled_mask & (1u << i))) {
+      std::printf("[depth_camera] stream '%s' disabled by depth_stream selection\n", cfg.shm_name);
+      continue;
+    }
     s.cam_id = mj_name2id(m, mjOBJ_CAMERA, cfg.camera_name);
     if (s.cam_id < 0) {
       std::printf("[depth_camera] WARNING: camera '%s' not found in the model; stream '%s' disabled\n",
@@ -220,6 +258,7 @@ void Init(mjModel* m) {
   // buffers, so alternating 106x60 (PHP) and 64x48 (LLP) does not trigger an
   // offscreen reallocation on every frame.
   for (int i = 0; i < kNumStreams; ++i) {
+    if (!(g_enabled_mask & (1u << i))) continue;
     auto& s = g_streams[i];
     const auto& cfg = kStreams[i];
     mjr_makeContext(m, &s.con, mjFONTSCALE_150);
@@ -253,6 +292,7 @@ void Init(mjModel* m) {
   g_ready = true;
 
   for (int i = 0; i < kNumStreams; ++i) {
+    if (!(g_enabled_mask & (1u << i))) continue;
     auto& s = g_streams[i];
     const auto& cfg = kStreams[i];
     if (s.cam_id < 0) continue;
