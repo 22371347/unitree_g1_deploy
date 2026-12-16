@@ -128,7 +128,8 @@ def main() -> int:
               file=sys.stderr)
         return 3
 
-    print(f"[INFO] pyrealsense2 {rs.__version__}, 发现 {len(devs)} 台设备")
+    print(f"[INFO] pyrealsense2 {getattr(rs, '__version__', 'unknown')}, "
+          f"发现 {len(devs)} 台设备")
     for i, d in enumerate(devs):
         info = {k: d.get_info(k) for k in
                 (rs.camera_info.name, rs.camera_info.serial_number, rs.camera_info.firmware_version)
@@ -209,7 +210,7 @@ def main() -> int:
     meta = {
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
         "scene": args.scene, "note": args.note,
-        "device": {k: dev.get_info(k) for k in
+        "device": {str(k): dev.get_info(k) for k in
                    (rs.camera_info.name, rs.camera_info.serial_number, rs.camera_info.firmware_version)
                    if dev.supports(k)},
         "stream": {"width": args.width, "height": args.height, "fps": args.fps,

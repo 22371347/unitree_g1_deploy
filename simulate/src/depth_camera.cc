@@ -39,6 +39,10 @@ const StreamCfg kStreams[] = {
      static_cast<float>(kFar),    kRenderHz,  nullptr},
     {kLlpShmName, kLlpCameraName, kLlpWidth, kLlpHeight,
      static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link"},
+    {kG1DepthShmName, kG1DepthCameraName, kG1DepthWidth, kG1DepthHeight,
+     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr},
+    {kZxShmName, kZxCameraName, kZxWidth, kZxHeight,
+     static_cast<float>(kZxFar), kZxRenderHz, nullptr},
 };
 constexpr int kNumStreams = static_cast<int>(sizeof(kStreams) / sizeof(kStreams[0]));
 

@@ -213,10 +213,21 @@ State_Php::State_Php(int state_mode, std::string state_string)
     spdlog::info("[State_Php] gravity_mode={}", gm);
 
     // 安全检测：姿态过差回 Passive
-    registered_checks.emplace_back(
-        std::make_pair(
-            [&]() -> bool { return isaaclab::mdp::bad_orientation(env.get(), 1.0); },
-            FSMStringMap.right.at("Passive")));
+    // config: bad_orientation_limit（rad）；<= 0 或未配置时…（缺省 1.0 保持旧行为）
+    // 翻身上箱时倾角很大，可在 config_php.yaml 里显式设为 0 关闭该保护。
+    const float bad_limit = cfg["bad_orientation_limit"]
+        ? cfg["bad_orientation_limit"].as<float>() : 1.0f;
+    if (bad_limit > 0.0f) {
+        registered_checks.emplace_back(
+            std::make_pair(
+                [this, bad_limit]() -> bool {
+                    return isaaclab::mdp::bad_orientation(env.get(), bad_limit);
+                },
+                FSMStringMap.right.at("Passive")));
+        spdlog::info("[State_Php] bad_orientation check enabled (limit={:.2f} rad)", bad_limit);
+    } else {
+        spdlog::info("[State_Php] bad_orientation check DISABLED (limit={})", bad_limit);
+    }
 }
 
 void State_Php::enter()

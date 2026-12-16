@@ -40,6 +40,21 @@ public:
     // 由构造函数按 config 设置（disable_depth / depth_noise / shm 名）
     static void ConfigureDepth(const std::string& shm_name, bool disable_depth, bool enable_noise);
 
+    // 指令模式 / 深度延迟（对照训练代码）
+    struct RuntimeCfg
+    {
+        bool  world_x = false;          // false: stick（摇杆）；true: world +X（训练等价）
+        float world_x_vx = 1.0f;        // world_x 世界速度（训练回放 1.0）
+        float yaw_k = 0.8f;             // 航向纠偏 P（训练 A_YAW_K，0=关）
+        float yaw_clamp = 0.5f;         // wz 限幅
+        float yaw_d_gate = 1.5f;        // 距障碍近边 > d_gate 时全增益
+        float yaw_band = 0.3f;          // 线性过渡带
+        float box_near_x = NAN;         // 障碍近边世界 x（NAN = 无门控，始终纠偏）
+        float pass_x = NAN;             // 机器人 x 超过后指令归零（NAN = 不停）
+        int   depth_delay_frames = 0;   // 深度延迟（相机帧；训练 C2 = 2~3）
+    };
+    static void Configure(const RuntimeCfg& cfg);
+
 private:
     std::unique_ptr<isaaclab::ManagerBasedRLEnv> env;
     std::thread policy_thread;

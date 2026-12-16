@@ -1,0 +1,133 @@
+# =====================================================================
+#  G1Depth 策略预设 (config_g1depth.yaml)
+#  启动(仿真): ./g1_ctrl -n lo -c config_g1depth.yaml
+#  启动(实机): ./g1_ctrl -c config_g1depth.yaml
+# =====================================================================
+#  本预设 = 公共状态(Passive / FixStand / Velocity) + G1Depth 感知策略
+#  与默认 config.yaml 的唯一区别：多了 G1Depth 状态及其切换条件。
+#
+#  策略来源：G1_depth_deploy_24801_review（组员已通过 MuJoCo sim2sim）
+#  资产：
+#   (1) 双 ONNX：config/policy/g1depth/exported/{student,depth_backbone}.onnx
+#       student: obs[1,512] -> actions[1,29]（无 time_step）
+#       backbone: depth_image[1,58,87] -> depth_latent[1,32]
+#   (2) 部署参数：config/policy/g1depth/params/deploy.yaml
+#       （来自 control_contract.json / bundle.json）
+#   (3) 深度来源：/dev/shm/g1depth_depth_shm (float32, 106x60, 米制光轴深度, 10Hz)
+#       相机：torso_link d435 座 pos(0.0576,0.0175,0.4199)、下俯 47.6°、fovy 58°
+#       预处理与 PHP 完全一致（PhpDepthPreprocess.h）
+#
+#  观测 (512, 帧优先)：[5 帧 × 96 | depth_latent 32]
+#       单帧 96 = cmd(3) | gravity(3) | ang_vel(3) | qpos_rel(29) | qvel(29) | last_action(29)
+#  动作: q_target = q_default + 1.0 * action
+#
+#  按键（G1Depth 用 id 4，键盘 d）：
+#   键盘  a=Passive   b=FixStand   c=Velocity   d=G1Depth
+#   手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> G1Depth     LT+B -> Passive(急停)
+# =====================================================================
+
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: G1Depth
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # G1 Vault 深度策略（type: G1Depth -> State_G1Depth）
+    # id 4 = 设计时预留给自定义策略的序号，对应键盘 d
+    G1Depth:
+      id: 4
+      type: G1Depth
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      3,3,3,3,3,3,
+      3,3,3,3,3,3,
+      3,3,3,
+      3,3,3,3,3,3,3,
+      3,3,3,3,3,3,3,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      G1Depth: RB + Y.on_pressed
+    kp: [
+      100,100,100,150,40,40,
+      100,100,100,150,40,40,
+      200,200,200,
+      40,40,40,40,40,40,40,
+      40,40,40,40,40,40,40,
+    ]
+    kd: [
+      2,2,2,4,2,2,
+      2,2,2,4,2,2,
+      5,5,5,
+      10,10,10,10,10,10,10,
+      10,10,10,10,10,10,10,
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [ -0.1, 0,0,0.3,-0.2,0,
+        -0.1, 0,0,0.3,-0.2,0,
+        0,0,0,
+        0.35, 0.18,0,0.87,0,0,0,
+        0.35,-0.18,0,0.87,0,0,0
+      ]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      G1Depth: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- G1 Vault 深度策略（type: G1Depth -> State_G1Depth）----
+  G1Depth:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/g1depth
+    depth_shm: g1depth_depth_shm   # 与仿真/实机发布端一致
+    disable_depth: false           # true -> 零 latent（A/B 测试）
+    # stick  : 摇杆给机体系速度指令（默认，仿真用方向键 / 手柄）
+    # world_x: 复现审阅包 sim2sim 的通过用例——恒定向世界 +X 1 m/s，
+    #          并叠加航向纠偏 wz = clip(-1.5*yaw, -0.8, 0.8)
+    command_mode: stick
+    # 姿态保护阈值(rad)：审阅包 evidence 显示翻箱峰值倾角 ≈ 78.8°(1.38 rad)，
+    # 当时高度约 0.99 m（不是摔）；若设 1.0(57°) 会在翻越中途误切回 Passive。
+    bad_orientation_limit: 1.6
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

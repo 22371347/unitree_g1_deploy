@@ -94,7 +94,8 @@ observations:
     clip: null
     scale: null
     history_length: 4
-  velocity_commands:
+  # 自定义指令项：stick（摇杆）或 world_x（训练等价的 world +X + 航向纠偏）
+  llp_velocity_command:
     params: {}
     clip: null
     scale: null

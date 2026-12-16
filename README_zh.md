@@ -494,11 +494,12 @@ tmux new -s 1
 > 在机器人板载计算机内运行 `g1_ctrl` 时无需指定网络参数（使用默认 DDS 配置）。
 > 若在 PC 上做仿真则使用 `-n lo`；若 PC 通过网口直连机器人运行，则改用对应网卡名（如 `-n enp5s0`，用 `ifconfig` 查看）。
 
-**4.3.5 PHP 策略的深度链路（实机必做）**
+**4.3.5 深度感知策略的实机深度链路（PHP / LLP / G1Depth / ZX，实机必做）**
 
-PHP 是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/depth_raw_shm`」的发布器在跑，
-否则 `State_Php` 找不到该 shm 时只会打一条 warning，然后把整幅深度填成 **3.0 m（全远场）**——
-策略等于蒙眼，表现为「站着不动 / 步态迟钝 / 对着台阶直接撞上去」。日志自查：
+PHP / LLP / G1Depth / ZX 都是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/<shm>`」的发布器在跑
+（同一脚本用 `--mode` 选择契约，默认 `php`）。否则对应 `State_*` 找不到该 shm 时只会打一条 warning，
+然后把整幅深度填成全远场（PHP/G1Depth = 3.0 m，LLP/ZX = 5.0 m）——策略等于蒙眼，
+表现为「站着不动 / 步态迟钝 / 对着台阶直接撞上去」。PHP 的日志自查：
 
 ```
 [State_Php] attached depth shm 'depth_raw_shm' (106x60).   ← 正常
@@ -526,12 +527,43 @@ PHP 是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/d
 
 | 项 | 说明 |
 |---|---|
-| 分辨率/帧率 | 该 D435i 固件 848×480 只支持 6/15/30/60/90 fps（**没有 10**），脚本按 15 fps 采集、10 Hz 发布 |
+| 分辨率/帧率 | 该 D435i 固件 848×480 只支持 6/15/30/60/90 fps（**没有 10**）：`php/g1depth` 按 15 fps 采集、10 Hz 发布；`llp/zx` 按 30 fps 采集、30 Hz 发布 |
 | 预热 3 s | 冷启动自动曝光未收敛时 **70%** 像素为 0，预热后降到 ~11%；脚本 `--warmup 3` 会先丢弃 |
 | 重投影而非缩放 | 训练相机（torso_link, offset `(0.01,0.01,0.44)`, HFOV 89.5°/VFOV 58.5953°）与实机 848×480（HFOV 90.4°）像素网格不同，脚本按训练相机每条射线去实机图采样（`--d-pitch/--d-roll/--d-yaw` 可补标定残差，实测 <1° 可留 0） |
 | 降采样取分位 | 每个目标像素在源窗口取 30% 分位（≈“最近表面”），纯降采样会平均掉台阶前沿；`np.nanpercentile` 在 Jetson 上 800 ms/帧，已改为排序取秩（~13 ms/帧） |
 | 彩色流 | 本机彩色 UVC 被占用（`VIDIOC_S_FMT: busy`），不影响深度 |
-| 外参 | 见 `hiking_deploy/docs/calibration/20261203_g1_420122070799.yaml`（相机在头部、已锁死，Δpitch −0.57°/Δroll +0.99°） |
+| 外参 | 见 `hiking_deploy/docs/calibration/20261203_g1_420122070799.yaml`（相机在头部、已锁死，Δpitch −0.57°/Δroll +0.99°）；各模式的训练相机角度见下表，可用 `--mount-pitch` 换算 |
+
+**多契约模式（LLP / G1Depth / ZX）**
+
+`scripts/realsense_depth_shm_publisher.py` 用 `--mode` 切换四套训练契约（不传 `--mode` 仍是 `php`，默认行为与原脚本一致）：
+
+| `--mode` | shm | 分辨率 | 帧率 | 训练相机（相对 torso_link） | 量程 / 无效值 | 消费端 |
+|---|---|---|---|---|---|---|
+| `php`（默认） | `/dev/shm/depth_raw_shm` | 106×60 | 10 Hz | 下俯 27° / fovy 58.60° | [0.3, 3.0] m / 3.0 | `State_Php` |
+| `llp` | `/dev/shm/llp_depth_shm` | 64×48 | 30 Hz | 下俯 34° / fovy 70° | [0, 5.0] m / 5.0 | `State_Llp` |
+| `g1depth` | `/dev/shm/g1depth_depth_shm` | 106×60 | 10 Hz | 下俯 47.6° / fovy 58° | [0.3, 3.0] m / 3.0 | `State_G1Depth` |
+| `zx` | `/dev/shm/zx_depth_shm` | 48×32 | 30 Hz | 下俯 47.6° / fovy 66.86° | [0, 5.0] m / 5.0 | `State_Zx` |
+
+```bash
+# LLP（30 Hz 64x48）：先起发布器，再按 d 进 Llp
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode llp --stats --preview
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode llp
+
+# G1Depth / Zx
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode g1depth
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode zx
+
+# 离线映射自检（PC / 机器人均可，不需要相机）：合成平面验证重投影与深度换算
+python3 scripts/realsense_depth_shm_publisher.py --self-test
+```
+
+- **无效值**：0 / NaN / 超量程像素一律写该契约的 far 哨兵（LLP/ZX=5.0，PHP/G1Depth=3.0），**不写 0**（`State_Llp.cpp` 的 `clamp(0,5)` 不会把 0 变成 5；0 会被当成贴脸障碍）。
+- **视野差**：LLP 训练 fovy 70°（ZX 66.86°）比 D435i 垂直视野（≈58.8°）大，超出实机视野的顶部/底部训练射线写 far（自检 `in_fov`：llp≈81%、zx≈84%）。
+- **相机安装角**：默认假设实机相机朝向 = 训练相机朝向。若实测支架下俯角与训练不同（如 LLP 训练 34°、实机 43°），用 `--mount-pitch 43`（脚本自动算 `d_pitch = 43 − 训练pitch`）；`--d-pitch/--d-roll/--d-yaw` 仍可做残差微调。符号：正 `d_pitch` = 实机比训练**多下俯**。
+- **与仿真互斥**：仿真 `unitree_mujoco` 也用同名 `/dev/shm` 发布深度；脚本检测到本机有 `unitree_mujoco` 进程会直接拒绝启动（确需并行加 `--allow-sim`），避免覆盖仿真深度、污染 sim2sim 结果。
+- 实机日志自查：`[State_Llp] attached depth shm 'llp_depth_shm' (64x48 float32).`、`[State_G1Depth] attached depth shm 'g1depth_depth_shm' (106x60).`、`[State_Zx] attached depth shm 'zx_depth_shm' (48x32 float32).`；若 shm 大小不符（例如误挂 PHP 的 106×60），`State_Llp` 会报 size mismatch 并拒绝 attach（不再静默截取）。
+- 其他查看器：`python3 scripts/llp_depth_viewer.py --shm zx_depth_shm --width 48 --height 32 --max-range 5.0 --no-window` 也可看 G1Depth/ZX（默认参数是 LLP）。
 
 #### 4.4 手柄操作指南
 
@@ -559,9 +591,9 @@ PHP的按键为R1+Y
 
 终端1：
 cd ~/g1_ws/unitree_rl_mjlab/simulate/build
-./unitree_mujoco 
+./unitree_mujoco
 终端1带障碍物：
-./unitree_mujoco -o llp --obstacle-dist 20.0 
+./unitree_mujoco -o llp --obstacle-dist 20.0
 终端2：
 cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
 ./g1_ctrl -n lo
@@ -569,4 +601,9 @@ cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
 cd ~/g1_ws/unitree_rl_mjlab
 python3 scripts/llp_depth_viewer.py
 
+python3 scripts/llp_depth_viewer.py --shm g1depth_depth_shm --width 106 --height 60 --max-range 3.0
+
+相机角度调整：
+conda activate g1brainco
+python3 measure_camera_pitch.py --target 27
 

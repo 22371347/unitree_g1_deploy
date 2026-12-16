@@ -11,10 +11,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <fcntl.h>
 #include <random>
 #include <spdlog/spdlog.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -40,6 +42,29 @@ bool              g_depth_noise = false;
 std::mt19937      g_rng{std::random_device{}()};
 std::atomic<double> g_policy_hz{0.0};
 
+// ---- 指令模式 / 延迟（对照训练代码）----
+bool  g_cmd_world_x = false;
+float g_cmd_vx = 1.0f;
+float g_cmd_yaw_k = 0.8f;
+float g_cmd_yaw_clamp = 0.5f;
+float g_cmd_yaw_d_gate = 1.5f;
+float g_cmd_yaw_band = 0.3f;
+float g_cmd_box_near_x = NAN;
+float g_cmd_pass_x = NAN;
+int   g_depth_delay_frames = 0;
+std::deque<std::vector<float>> g_depth_ring;      // 延迟用（按相机帧入环）
+std::vector<float> g_depth_prev;                  // 上一帧内容（变化检测）
+std::shared_ptr<unitree::robot::go2::subscription::SportModeState> g_odom;
+
+// 仿真里程计（unitree_mujoco 发布 rt/sportmodestate）；实机不可用时返回 false
+bool ReadOdomX(float& x)
+{
+    if (!g_odom || g_odom->isTimeout()) return false;
+    std::lock_guard<std::mutex> lock(g_odom->mutex_);
+    x = static_cast<float>(g_odom->msg_.position()[0]);
+    return std::isfinite(x);
+}
+
 } // anonymous namespace
 
 // ============================================================================
@@ -54,6 +79,22 @@ bool State_Llp::AttachDepth(const std::string& name)
         return false;
     }
     g_depth_bytes = DEPTH_FRAME_DIM * sizeof(float);
+    // 校验 shm 大小：尺寸不符（例如误挂 PHP/depth_raw_shm 的 106x60）时拒绝 attach，
+    // 避免静默截取前 12288 字节当 64x48 深度图（策略会收到错乱图像）。
+    struct stat st{};
+    if (fstat(fd, &st) != 0) {
+        spdlog::warn("[State_Llp] fstat depth shm '{}' failed; feeding max-range depth.", name);
+        ::close(fd);
+        return false;
+    }
+    if (static_cast<size_t>(st.st_size) != g_depth_bytes) {
+        spdlog::warn("[State_Llp] depth shm '{}' size {} != {} bytes ({}x{} float32); "
+                     "contract mismatch, feeding max-range depth.",
+                     name, static_cast<long long>(st.st_size), g_depth_bytes,
+                     DEPTH_W, DEPTH_H);
+        ::close(fd);
+        return false;
+    }
     void* p = mmap(nullptr, g_depth_bytes, PROT_READ, MAP_SHARED, fd, 0);
     ::close(fd);
     if (p == MAP_FAILED) {
@@ -61,6 +102,9 @@ bool State_Llp::AttachDepth(const std::string& name)
         return false;
     }
     g_depth_shm = static_cast<float*>(p);
+    // 延迟缓冲随状态进入清空（首帧填满）
+    g_depth_ring.clear();
+    g_depth_prev.assign(DEPTH_FRAME_DIM, -1.0f);
     spdlog::info("[State_Llp] attached depth shm '{}' ({}x{} float32).", name, DEPTH_W, DEPTH_H);
     return true;
 }
@@ -92,6 +136,75 @@ void State_Llp::ConfigureDepth(const std::string& shm_name,
     g_depth_noise = enable_noise;
 }
 
+void State_Llp::Configure(const RuntimeCfg& cfg)
+{
+    g_cmd_world_x = cfg.world_x;
+    g_cmd_vx = cfg.world_x_vx;
+    g_cmd_yaw_k = cfg.yaw_k;
+    g_cmd_yaw_clamp = cfg.yaw_clamp;
+    g_cmd_yaw_d_gate = cfg.yaw_d_gate;
+    g_cmd_yaw_band = cfg.yaw_band;
+    g_cmd_box_near_x = cfg.box_near_x;
+    g_cmd_pass_x = cfg.pass_x;
+    g_depth_delay_frames = std::max(0, cfg.depth_delay_frames);
+}
+
+// ============================================================================
+// 观测项: velocity_command (3)
+//   stick   : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
+//   world_x : 训练等价指令（unified_velocity_command / _play_position_command）：
+//       world +X vx -> 机体系 (vx cos yaw, -vx sin yaw)
+//       航向纠偏 wz = clamp(-K*yaw, ±clamp)，距障碍近边 > d_gate 时全增益、
+//       在 [gate, gate+band] 线性归零（训练 A_YAW_K=0.8 / clamp=0.5 / gate=1.5 / band=0.3）
+// ============================================================================
+namespace isaaclab
+{
+namespace mdp
+{
+
+REGISTER_OBSERVATION(llp_velocity_command)
+{
+    auto& d = env->robot->data;
+    if (!g_cmd_world_x) {
+        float ly = 0.0f, lx = 0.0f, rx = 0.0f;
+        if (d.joystick) {
+            ly = d.joystick->ly();
+            lx = d.joystick->lx();
+            rx = d.joystick->rx();
+        }
+        const auto r = env->cfg["commands"]["base_velocity"]["ranges"];
+        return std::vector<float>{
+            std::clamp(ly, r["lin_vel_x"][0].as<float>(), r["lin_vel_x"][1].as<float>()),
+            std::clamp(-lx, r["lin_vel_y"][0].as<float>(), r["lin_vel_y"][1].as<float>()),
+            std::clamp(-rx, r["ang_vel_z"][0].as<float>(), r["ang_vel_z"][1].as<float>())};
+    }
+
+    const Eigen::Quaternionf& q = d.root_quat_w;   // (w,x,y,z)
+    const float yaw = std::atan2(2.0f * (q.w() * q.z() + q.x() * q.y()),
+                                 1.0f - 2.0f * (q.y() * q.y() + q.z() * q.z()));
+    float vx = g_cmd_vx;
+    float robot_x = 0.0f;
+    const bool have_odom = ReadOdomX(robot_x);
+    if (have_odom && std::isfinite(g_cmd_pass_x) && robot_x > g_cmd_pass_x) {
+        vx = 0.0f;   // 越过障碍后指令归零（训练 _play_position_command）
+    }
+    float wz = 0.0f;
+    if (vx > 0.0f && g_cmd_yaw_k > 0.0f) {
+        wz = std::clamp(-g_cmd_yaw_k * yaw, -g_cmd_yaw_clamp, g_cmd_yaw_clamp);
+        float ramp = 1.0f;
+        if (have_odom && std::isfinite(g_cmd_box_near_x)) {
+            const float dist = g_cmd_box_near_x - robot_x;
+            ramp = std::clamp((dist - g_cmd_yaw_d_gate)
+                              / std::max(g_cmd_yaw_band, 1e-6f), 0.0f, 1.0f);
+        }
+        wz *= ramp;
+    }
+    return std::vector<float>{vx * std::cos(yaw), -vx * std::sin(yaw), wz};
+}
+
+} // namespace mdp
+} // namespace isaaclab
+
 // ============================================================================
 // 观测项: 单帧深度 (48x64, 行优先, top-down), 米 -> clip(0,5)/5
 // 4 帧历史由 ObservationManager(history_length=4) 负责
@@ -118,6 +231,20 @@ REGISTER_OBSERVATION(llp_depth_image)
         std::fill(g_raw_frame.begin(), g_raw_frame.end(), DEPTH_FAR);
     }
 
+    // 可选：按相机帧的固定延迟（训练 C2: latency choices {2,3} @30Hz 相机帧）
+    // 只有当 shm 内容变化（= 新相机帧）时才入环，保证延迟单位是相机帧。
+    const std::vector<float>* src = &g_raw_frame;
+    if (g_depth_delay_frames > 0) {
+        if (g_depth_ring.empty() || g_depth_prev != g_raw_frame) {
+            g_depth_ring.push_back(g_raw_frame);
+            while (static_cast<int>(g_depth_ring.size()) > g_depth_delay_frames + 1) {
+                g_depth_ring.pop_front();
+            }
+            g_depth_prev = g_raw_frame;
+        }
+        if (!g_depth_ring.empty()) src = &g_depth_ring.front();
+    }
+
     float scale = 1.0f;
     std::normal_distribution<float> unit_normal(0.0f, 1.0f);
     if (g_depth_noise) {
@@ -127,8 +254,10 @@ REGISTER_OBSERVATION(llp_depth_image)
     }
 
     for (size_t i = 0; i < DEPTH_FRAME_DIM; ++i) {
-        float d = g_raw_frame[i];
-        if (!std::isfinite(d)) d = DEPTH_FAR;
+        float d = (*src)[i];
+        // 训练口径：<5cm 命中被 raycaster 丢弃并看背景（far）；0/负值视为无效 -> far
+        // （clamp(0,5) 不会把 0 变成 5，若不处理 0 会被策略当成贴脸障碍）
+        if (!std::isfinite(d) || d <= 0.0f) d = DEPTH_FAR;
         if (g_depth_noise) {
             const float sigma = 0.0025f + 0.01f * std::max(d, 0.0f);
             d += sigma * unit_normal(g_rng);
@@ -171,6 +300,38 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
     ConfigureDepth(shm_name, disable_depth, depth_noise);
     if (disable_depth) {
         spdlog::warn("[State_Llp] disable_depth=true -> feeding max-range depth (A/B test)");
+    }
+
+    // 指令模式 / 深度延迟（对照训练代码；缺省 = 摇杆、无延迟）
+    bool use_world_x = false;
+    {
+        RuntimeCfg rc;
+        const std::string mode = cfg["command_mode"]
+            ? cfg["command_mode"].as<std::string>() : "stick";
+        rc.world_x = (mode == "world_x");
+        if (cfg["world_x_vx"]) rc.world_x_vx = cfg["world_x_vx"].as<float>();
+        if (cfg["yaw_k"]) rc.yaw_k = cfg["yaw_k"].as<float>();
+        if (cfg["yaw_wz_clamp"]) rc.yaw_clamp = cfg["yaw_wz_clamp"].as<float>();
+        if (cfg["yaw_d_gate"]) rc.yaw_d_gate = cfg["yaw_d_gate"].as<float>();
+        if (cfg["yaw_band"]) rc.yaw_band = cfg["yaw_band"].as<float>();
+        if (cfg["box_near_x"] && !cfg["box_near_x"].IsNull())
+            rc.box_near_x = cfg["box_near_x"].as<float>();
+        if (cfg["pass_x"] && !cfg["pass_x"].IsNull())
+            rc.pass_x = cfg["pass_x"].as<float>();
+        if (cfg["depth_delay_frames"])
+            rc.depth_delay_frames = cfg["depth_delay_frames"].as<int>();
+        Configure(rc);
+        use_world_x = rc.world_x;
+        spdlog::info("[State_Llp] command_mode={} vx={} yaw_k={} box_near_x={} pass_x={} delay_frames={}",
+                     rc.world_x ? "world_x" : "stick", rc.world_x_vx, rc.yaw_k,
+                     std::isfinite(rc.box_near_x) ? rc.box_near_x : -999.f,
+                     std::isfinite(rc.pass_x) ? rc.pass_x : -999.f,
+                     rc.depth_delay_frames);
+    }
+
+    // 仿真里程计（world_x 门控用；真机不可用时自动退化为“始终纠偏”）
+    if (use_world_x) {
+        g_odom = std::make_shared<unitree::robot::go2::subscription::SportModeState>();
     }
 
     // 安全检测：倾角超限 -> Passive

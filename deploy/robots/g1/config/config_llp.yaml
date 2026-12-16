@@ -115,7 +115,26 @@ FSM:
     depth_shm: llp_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
     disable_depth: false        # true -> 喂全量程深度（A/B 测试用）
     depth_noise: false          # true -> 复现训练深度噪声（σ=0.0025+0.01d + 尺度抖动）
-#    bad_orientation_limit: 1.0  # 倾角超限(rad)回 Passive
+    depth_delay_frames: 0       # 深度延迟（单位=相机帧）。训练 C2 为 2~3；A/B 时可试 2
+    # ---- 速度指令（对照训练代码 unified_velocity_command / _play_position_command）----
+    # stick   : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
+    # world_x : 训练等价 —— 恒定向世界 +X vx，转机体系 (vx cos yaw, -vx sin yaw)，
+    #           并叠加航向纠偏 wz = clamp(-yaw_k*yaw, ±yaw_wz_clamp)，
+    #           距障碍近边 < yaw_d_gate 后在 yaw_band 内线性关掉（翻越段不纠偏），
+    #           机器人 x > pass_x 后指令归零。
+    # ⚠️ world_x 的 box_near_x / pass_x 按 `./unitree_mujoco -o llp_train` 预设填写；
+    #    若用 `-o llp`（近边 3.0 m）请改成 box_near_x: 3.0 / pass_x: 3.9。
+    command_mode: world_x
+    world_x_vx: 1.0
+    yaw_k: 0.8
+    yaw_wz_clamp: 0.5
+    yaw_d_gate: 1.5
+    yaw_band: 0.3
+    box_near_x: 8.017
+    pass_x: 8.917
+    # 姿态保护阈值(rad)：训练/评测口径为 倾角>1.2rad 且 骨盆<0.45m，翻越峰值~86°(1.5rad)
+    # 但当时高度 0.8m 不算摔。部署侧无高度源，故用纯倾角阈值并留裕量：
+    bad_orientation_limit: 2.0  # 倾角超限(rad)回 Passive
 
 # =====================================================================
 #  健康日志 (g1_health_logger)

@@ -1,0 +1,138 @@
+# =====================================================================
+#  治骁 depth_ppo_30000 越障策略预设 (config_zx.yaml)
+#  启动(仿真): ./g1_ctrl -n lo -c config_zx.yaml
+#  启动(实机): ./g1_ctrl -c config_zx.yaml
+# =====================================================================
+#  本预设 = 公共状态(Passive / FixStand / Velocity) + 治骁越障策略(Zx)
+#  与默认 config.yaml 的唯一区别：多了 Zx 状态及其切换条件。
+#
+#  Zx 策略相关资产：
+#   (1) 双 ONNX：config/policy/zx/exported/0-depth.onnx  ([1,4,32,48] -> [1,64])
+#                config/policy/zx/exported/actor.onnx    ([1,160]     -> [1,29])
+#   (2) 归一化器：config/policy/zx/exported/policy_normalizer.npz
+#                mean/std 只取前 96 项，eps=0.01
+#   (3) 部署参数：config/policy/zx/params/deploy.yaml
+#                (29 维关节映射/PD/q0、速度指令范围、2 项观测)
+#   (4) 深度来源：/dev/shm/zx_depth_shm (float32, 48x32, 行优先, 米制, 30Hz)
+#        仿真由 unitree_mujoco 的 zx_depth 相机发布；实机换同契约的真深度源
+#
+#  观测: zx_proprio(96, 已归一化) | zx_depth_feature(64) = 160（一次推理）
+#  动作: q_target = q0 + 1.0 * action
+#
+#  按键（Zx 用 id 4，键盘 d）：
+#    键盘  a=Passive   b=FixStand   c=Velocity   d=Zx
+#    手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> Zx     LT+B -> Passive(急停)
+#
+#  配套仿真：
+#    cd simulate/build && ./unitree_mujoco -o zx
+#       （0.713(厚x) × 1.044(长y) × 0.586(高z) 箱体，近侧边距原点 1.99 m）
+#    cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_zx.yaml
+# =====================================================================
+
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Zx
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # 治骁越障策略（type: Zx -> State_Zx）
+    Zx:
+      id: 4
+      type: Zx
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      3,3,3,3,3,3,
+      3,3,3,3,3,3,
+      3,3,3,
+      3,3,3,3,3,3,3,
+      3,3,3,3,3,3,3,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Zx: RB + Y.on_pressed
+    kp: [
+      100,100,100,150,40,40,
+      100,100,100,150,40,40,
+      200,200,200,
+      40,40,40,40,40,40,40,
+      40,40,40,40,40,40,40,
+    ]
+    kd: [
+      2,2,2,4,2,2,
+      2,2,2,4,2,2,
+      5,5,5,
+      10,10,10,10,10,10,10,
+      10,10,10,10,10,10,10,
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [ -0.1, 0,0,0.3,-0.2,0,
+        -0.1, 0,0,0.3,-0.2,0,
+        0,0,0,
+        0.35, 0.18,0,0.87,0,0,0,
+        0.35,-0.18,0,0.87,0,0,0
+      ]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Zx: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- 治骁越障策略（type: Zx -> State_Zx）----
+  Zx:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/zx
+    depth_shm: zx_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
+    disable_depth: false       # true -> 喂全无效深度（A/B 测试用）
+    # 速度指令：
+    #   const : 恒定机体系指令（训练翻越环境恒为 [1,0,0]，sim2sim 复现用）
+    #   stick : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
+    command_mode: const
+    const_vx: 1.0
+    const_vy: 0.0
+    const_wz: 0.0
+    # 姿态保护阈值(rad)：倾角超限回 Passive；<=0 关闭。
+    # 翻越时倾角可能较大，默认关闭；需要时设 1.6~2.0 并观察。
+    bad_orientation_limit: 0
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

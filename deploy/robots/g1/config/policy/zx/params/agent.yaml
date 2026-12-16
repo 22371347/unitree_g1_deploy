@@ -1,0 +1,102 @@
+seed: 42
+device: cuda:0
+num_steps_per_env: 24
+max_iterations: 60000
+ckpt_manipulator: null
+policy:
+  class_name: EncoderActorCritic
+  init_noise_std: 0.05
+  actor_hidden_dims:
+  - 256
+  - 128
+  - 128
+  critic_hidden_dims:
+  - 128
+  - 128
+  activation: elu
+  encoder_configs:
+    depth:
+      class_name: Conv2dHeadModel
+      component_names:
+      - depth_image
+      output_size: 64
+      takeout_input_components: true
+      channels:
+      - 16
+      - 32
+      - 64
+      kernel_sizes:
+      - 3
+      - 3
+      - 3
+      strides:
+      - 2
+      - 2
+      - 2
+      hidden_sizes: []
+      paddings:
+      - 1
+      - 1
+      - 1
+      nonlinearity: ELU
+      use_maxpool: false
+      use_global_avg_pool: false
+  critic_encoder_configs: null
+algorithm:
+  class_name: ActionKeepPPO
+  value_loss_coef: 1.0
+  use_clipped_value_loss: true
+  clip_param: 0.1
+  entropy_coef: 0.0005
+  num_learning_epochs: 3
+  num_mini_batches: 4
+  learning_rate: 1.0e-05
+  optimizer_class_name: Adam
+  schedule: adaptive
+  gamma: 0.99
+  lam: 0.95
+  advantage_mixing_weights: 1.0
+  desired_kl: 0.01
+  max_grad_norm: 1.0
+  clip_min_std: 0.05
+  critic_warmup_iterations: 500
+  critic_warmup_learning_rate: 0.0001
+  action_keep_coef: 1.0
+  action_keep_late_weight: 1.0
+  action_keep_late_weight_on_resume: 1.0
+save_interval: 500
+log_interval: 1
+experiment_name: g1_masked_transition_depth_ppo
+run_name: distance_masks_depth
+logger: wandb
+wandb_project: g1-depth-masked-ppo
+resume: true
+load_run: /root/gpufree-data/climb/instinct_xu/logs/instinct_rl/g1_masked_transition_depth_ppo/20261211_090220_MaskedTransition_Depth_Start12_End100_distance_masks_depth
+load_checkpoint: model_28000.pt
+normalizers:
+  policy:
+    class_name: EmpiricalNormalizationWithPassthrough
+    passthrough_slices:
+    - - 96
+      - 6240
+init_checkpoint: null
+requires_student_init: true
+frozen_normalizers:
+- policy
+student_obs_schema:
+- - velocity_command
+  - 3
+- - projected_gravity
+  - 3
+- - base_ang_vel
+  - 3
+- - joint_pos_rel
+  - 29
+- - joint_vel
+  - 29
+- - last_action
+  - 29
+- - depth_image
+  - 6144
+init_at_random_ep_len: false
+requires_teacher_checkpoint: false

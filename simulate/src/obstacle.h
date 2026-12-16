@@ -55,12 +55,15 @@ inline void EnableBodyGeoms(mjModel* m, const char* body_name, bool active)
     for (int i = 0; i < n; ++i) EnableGeom(m, lo + i, active);
 }
 
-// 把 llp 长方体摆到 dist 处（近侧边），并更新 size（半长）。
-inline void PlaceLlpBox(mjModel* m, double dist, double thick, double length, double height)
+// 把一个箱体 geom 摆到 dist 处（近侧边），并更新 size（半长）。
+// y_center / z_center: 箱体中心 y / z；z_center < 0 表示“底面贴地”。
+inline void PlaceBox(mjModel* m, const char* geom_name,
+                     double dist, double thick, double length, double height,
+                     double y_center, double z_center)
 {
-    const int g = mj_name2id(m, mjOBJ_GEOM, "llp_vault_box");
+    const int g = mj_name2id(m, mjOBJ_GEOM, geom_name);
     if (g < 0) {
-        std::printf("[obstacle] WARNING: geom 'llp_vault_box' not found\n");
+        std::printf("[obstacle] WARNING: geom '%s' not found\n", geom_name);
         return;
     }
     const double sx = 0.5 * thick;   // 半厚（x）
@@ -72,11 +75,17 @@ inline void PlaceLlpBox(mjModel* m, double dist, double thick, double length, do
     m->geom_size[3 * g + 2] = sz;
 
     m->geom_pos[3 * g + 0] = dist + sx;  // 近侧边 x = dist
-    m->geom_pos[3 * g + 1] = 0.0;
-    m->geom_pos[3 * g + 2] = sz;         // 底面贴地
+    m->geom_pos[3 * g + 1] = y_center;
+    m->geom_pos[3 * g + 2] = (z_center >= 0.0) ? z_center : sz;
 
     // geom_size 改过以后必须同步 broadphase 用的包围球半径
     m->geom_rbound[g] = std::sqrt(sx * sx + sy * sy + sz * sz);
+}
+
+inline void PlaceLlpBox(mjModel* m, double dist, double thick, double length, double height,
+                        double y_center, double z_center)
+{
+    PlaceBox(m, "llp_vault_box", dist, thick, length, height, y_center, z_center);
 }
 
 // 在每一次 LoadModel 之后调用（初载 / 拖放 / 重新加载都会走这里）。
@@ -89,26 +98,67 @@ inline void Apply(mjModel* m)
 
     const int box = mj_name2id(m, mjOBJ_GEOM, "llp_vault_box");
 
-    if (type == "llp") {
+    if (type == "llp" || type == "llp_train") {
         EnableBodyGeoms(m, "php_field_anchor", false);
-        PlaceLlpBox(m, c.obstacle_dist, c.obstacle_thick, c.obstacle_length, c.obstacle_height);
-        EnableGeom(m, box, true);
-        std::printf("[obstacle] llp vault box: %.2f(thick) x %.2f(long) x %.2f(high) m,"
-                    " near edge @ x=%.2f m\n",
-                    c.obstacle_thick, c.obstacle_length, c.obstacle_height, c.obstacle_dist);
+        if (type == "llp_train") {
+            // 与 LLP 训练（LightLP / G1 vault 24801）完全一致的障碍：
+            //   obstacle_size=(0.4, 10.0, 0.6), obstacle_pos=(1.7, 0.5, 0.055)
+            //   机器人起点 x=-6.517, y=0.618（yaw≈0）=> 相对：近边 8.017 m，
+            //   中心 y=-0.118；箱体中心 z=0.055（埋地 0.245）=> 顶面 0.355 m。
+            const double dist = 8.017, y = -0.118, z = 0.055;
+            PlaceLlpBox(m, dist, 0.4, 10.0, 0.6, y, z);
+            EnableGeom(m, box, true);
+            std::printf("[obstacle] llp_train box: 0.40x10.00x0.60 m, top z=%.3f m,"
+                        " centre y=%.3f, near edge @ x=%.3f m\n",
+                        z + 0.3, y, dist);
+        } else {
+            PlaceLlpBox(m, c.obstacle_dist, c.obstacle_thick, c.obstacle_length,
+                        c.obstacle_height, c.obstacle_y, c.obstacle_z);
+            EnableGeom(m, box, true);
+            const double top = (c.obstacle_z >= 0.0 ? c.obstacle_z : 0.5 * c.obstacle_height)
+                               + 0.5 * c.obstacle_height;
+            std::printf("[obstacle] llp vault box: %.2f(thick) x %.2f(long) x %.2f(high) m,"
+                        " top z=%.3f m, centre y=%.3f, near edge @ x=%.2f m\n",
+                        c.obstacle_thick, c.obstacle_length, c.obstacle_height, top,
+                        c.obstacle_y, c.obstacle_dist);
+        }
     } else if (type == "php") {
         EnableGeom(m, box, false);
         EnableBodyGeoms(m, "php_field_anchor", true);
-        std::printf("[obstacle] php field terrain enabled (llp box hidden)\n");
+        // 单块越障箱（php_obstacle_box.xml）：默认 0.704(x) × 1.482(y) × 0.586(z)
+        PlaceBox(m, "php_vault_box", c.obstacle_dist, c.php_box_thick, c.php_box_length,
+                 c.php_box_height, c.php_box_y, c.php_box_z);
+        const double top = (c.php_box_z >= 0.0 ? c.php_box_z : 0.5 * c.php_box_height)
+                           + 0.5 * c.php_box_height;
+        std::printf("[obstacle] php vault box: %.3f(thick) x %.3f(long) x %.3f(high) m,"
+                    " top z=%.3f m, centre y=%.3f, near edge @ x=%.3f m\n",
+                    c.php_box_thick, c.php_box_length, c.php_box_height, top,
+                    c.php_box_y, c.obstacle_dist);
+    } else if (type == "zx") {
+        EnableGeom(m, box, false);
+        EnableBodyGeoms(m, "php_field_anchor", true);
+        // 治骁 depth_ppo_30000 训练越障箱：
+        //   README §7：横向宽 1.044 m、沿行进方向厚 0.713 m、顶面距地 0.586 m；
+        //   训练箱体总高 0.66 m，箱底埋入地面（露出 0.586 m，等价于底面贴地高 0.586）。
+        //   起点建议：骨盆距前侧约 1.99 m、正对箱体，指令 [1,0,0]。
+        PlaceBox(m, "php_vault_box", c.zx_box_dist, c.zx_box_thick, c.zx_box_length,
+                 c.zx_box_height, c.zx_box_y, c.zx_box_z);
+        const double top = (c.zx_box_z >= 0.0 ? c.zx_box_z : 0.5 * c.zx_box_height)
+                           + 0.5 * c.zx_box_height;
+        std::printf("[obstacle] zx vault box: %.3f(thick) x %.3f(long) x %.3f(high) m,"
+                    " top z=%.3f m, centre y=%.3f, near edge @ x=%.3f m\n",
+                    c.zx_box_thick, c.zx_box_length, c.zx_box_height, top,
+                    c.zx_box_y, c.zx_box_dist);
     } else if (type == "none") {
         EnableGeom(m, box, false);
         EnableBodyGeoms(m, "php_field_anchor", false);
         std::printf("[obstacle] all obstacles disabled (flat ground)\n");
     } else {
-        std::printf("[obstacle] WARNING: unknown obstacle '%s' (use llp|php|none); "
+        std::printf("[obstacle] WARNING: unknown obstacle '%s' (use llp|llp_train|php|zx|none); "
                     "falling back to 'llp'\n", type.c_str());
         EnableBodyGeoms(m, "php_field_anchor", false);
-        PlaceLlpBox(m, c.obstacle_dist, c.obstacle_thick, c.obstacle_length, c.obstacle_height);
+        PlaceLlpBox(m, c.obstacle_dist, c.obstacle_thick, c.obstacle_length,
+                    c.obstacle_height, c.obstacle_y, c.obstacle_z);
         EnableGeom(m, box, true);
     }
     std::fflush(stdout);

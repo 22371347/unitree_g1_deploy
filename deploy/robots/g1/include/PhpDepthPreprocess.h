@@ -111,7 +111,8 @@ inline void preprocess_depth(const std::vector<float>& raw, std::vector<float>& 
     for (int y = 0; y < CROP_H; ++y) {
         for (int x = 0; x < CROP_W; ++x) {
             float v = raw[static_cast<size_t>(y + CROP_TOP) * RAW_W + (x + CROP_LEFT)];
-            if (std::isnan(v) || std::isinf(v)) v = FAR;
+            // 0/负值同 NaN/Inf 一样按无效处理为 FAR（否则 clamp 到 NEAR 会被当贴脸障碍）
+            if (!std::isfinite(v) || v <= 0.0f) v = FAR;
             v = std::clamp(v, NEAR, FAR);
             crop[static_cast<size_t>(y) * CROP_W + x] = v;
         }

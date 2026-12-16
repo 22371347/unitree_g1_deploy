@@ -1,0 +1,123 @@
+{
+  "fixture_only": false,
+  "camera_sha256": "f9969f55ceecffc112308c038375a95af3afa3dbe994b84aa67723c19fbb738e",
+  "camera": {
+    "name": "unitree_g1_candidate",
+    "model_assumption": "Original Unitree G1 head camera, represented by official URDF d435_link; exact D435/D435i SKU pending SDK enumeration",
+    "width": 106,
+    "height": 60,
+    "horizontal_fov_deg": 87.0,
+    "vertical_fov_deg": 58.0,
+    "crop_top": 2,
+    "crop_bottom": 0,
+    "crop_left": 4,
+    "crop_right": 4,
+    "resized_height": 58,
+    "resized_width": 87,
+    "near_clip": 0.3,
+    "far_clip": 3.0,
+    "empty_threshold": 0.15,
+    "parent_link": "torso_link",
+    "position_m": [
+      0.0576235,
+      0.01753,
+      0.41987
+    ],
+    "rpy_deg": [
+      0.0,
+      47.6,
+      0.0
+    ],
+    "depth_semantics": "optical_z_meters",
+    "control_hz": 50.0,
+    "camera_hz": 10.0,
+    "training_latency_control_steps": [
+      3,
+      4
+    ],
+    "hardware_verified": false,
+    "extrinsics_verified": false
+  },
+  "actor_proprio_dim": 480,
+  "command_encoding": "continuous_vx_vy_yaw_3",
+  "depth_latent_dim": 32,
+  "actions": 29,
+  "time_step_is_actor_input": false,
+  "student_graph": "action_only",
+  "completed_iterations": 24801,
+  "checkpoint": "model_24800.pt",
+  "checkpoint_sha256": "94b14e7b38c7edeb44c163e6ef3611eaeaa9bddc7df5e522ff794878125673bf",
+  "joint_names": [
+    "left_hip_pitch_joint",
+    "right_hip_pitch_joint",
+    "waist_yaw_joint",
+    "left_hip_roll_joint",
+    "right_hip_roll_joint",
+    "waist_roll_joint",
+    "left_hip_yaw_joint",
+    "right_hip_yaw_joint",
+    "waist_pitch_joint",
+    "left_knee_joint",
+    "right_knee_joint",
+    "left_shoulder_pitch_joint",
+    "right_shoulder_pitch_joint",
+    "left_ankle_pitch_joint",
+    "right_ankle_pitch_joint",
+    "left_shoulder_roll_joint",
+    "right_shoulder_roll_joint",
+    "left_ankle_roll_joint",
+    "right_ankle_roll_joint",
+    "left_shoulder_yaw_joint",
+    "right_shoulder_yaw_joint",
+    "left_elbow_joint",
+    "right_elbow_joint",
+    "left_wrist_roll_joint",
+    "right_wrist_roll_joint",
+    "left_wrist_pitch_joint",
+    "right_wrist_pitch_joint",
+    "left_wrist_yaw_joint",
+    "right_wrist_yaw_joint"
+  ],
+  "action_scale": 1.0,
+  "control_dt": 0.02,
+  "history_order": "oldest to newest; repeat first frame on episode reset",
+  "fields_per_frame": [
+    [
+      "velocity_command",
+      3
+    ],
+    [
+      "projected_gravity",
+      3
+    ],
+    [
+      "base_ang_vel",
+      3
+    ],
+    [
+      "joint_pos_rel",
+      29
+    ],
+    [
+      "joint_vel",
+      29
+    ],
+    [
+      "last_action",
+      29
+    ]
+  ],
+  "validation": {
+    "isaac_control_frames": 1100,
+    "onnx_version": "1.20.1",
+    "onnxruntime_version": "1.22.1",
+    "max_onnx_vs_pytorch_cpu_error": 1.6689300537109375e-06,
+    "max_onnx_vs_isaac_gpu_actions_error": 6.669759750366211e-05,
+    "server_cpu_two_graph_p50_ms": 0.9755208157002926,
+    "server_cpu_two_graph_p95_ms": 1.08690713532269
+  },
+  "model_sha256": {
+    "depth_backbone.onnx": "b8445a55d2edefef5cc89205d35d5c1a5d8ba7935ab8e702b1e9c8869a2001ce",
+    "student.onnx": "57838f16e5cef7b49329fb193995c5b4d36c28ee326425b5aca33653b722868a"
+  }
+}

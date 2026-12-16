@@ -49,6 +49,27 @@ inline constexpr int    kLlpHeight   = 48;
 inline constexpr double kLlpFar      = 5.0;
 inline constexpr double kLlpRenderHz = 30.0;
 
+// ---- Third stream: G1 Vault depth policy (G1_depth_deploy_24801) --------
+//   torso_link, pos=(0.0576235, 0.01753, 0.41987) m, 47.6 deg down-pitch,
+//   fovy 58 deg, 106x60, max range 3.0 m, 10 Hz.
+inline constexpr const char* kG1DepthShmName    = "g1depth_depth_shm";
+inline constexpr const char* kG1DepthCameraName = "g1depth_camera";
+inline constexpr int    kG1DepthWidth    = 106;
+inline constexpr int    kG1DepthHeight   = 60;
+inline constexpr double kG1DepthFar      = 3.0;
+inline constexpr double kG1DepthRenderHz = 10.0;
+
+// ---- Fourth stream: 治骁越障策略 (depth_ppo_30000 / zx) ----------------
+//   torso_link pos=(0.0576235, 0.01753, 0.42987) m，下俯 47.6°，
+//   训练用 48x32 方形像素代理相机 f_proxy=24.237 px => fovy 66.8615°，
+//   48x32，量程 5.0 m，30 Hz；不隐藏机器人自身几何（训练保留手臂遮挡）。
+inline constexpr const char* kZxShmName    = "zx_depth_shm";
+inline constexpr const char* kZxCameraName = "zx_depth";
+inline constexpr int    kZxWidth    = 48;
+inline constexpr int    kZxHeight   = 32;
+inline constexpr double kZxFar      = 5.0;
+inline constexpr double kZxRenderHz = 30.0;
+
 // Create a hidden offscreen GL context (shares GLFW with the viewer, but its own
 // window+context).  MUST be called from the main thread BEFORE the physics
 // thread starts, so that the physics thread can take ownership of it later.

@@ -118,6 +118,9 @@ FSM:
     debug_log: false       # true -> 每秒打印 cmd / depth / knee / |a|max / angvel
     disable_depth: false   # true -> 喂零深度 latent（A/B 测试用）
     gravity_mode: torso    # torso(训练一致) | pelvis(与 Velocity 一致)
+    # 姿态保护：倾角超限回 Passive。翻身上箱时倾角会超过 1.0 rad 被误切，
+    # 设为 0（<=0）即关闭该保护。缺省（不写）= 1.0。
+    bad_orientation_limit: 0
 
 # =====================================================================
 #  健康日志 (g1_health_logger)
