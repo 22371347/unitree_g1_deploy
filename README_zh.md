@@ -309,7 +309,11 @@ cd deploy/robots/g1/build
 > 视窗，机器人在 FixStand 位姿先保持；默认场景仍是 LLP 箱（平地测试加 `-o none`）；`./g1_ctrl -n lo` 加载默认 `config.yaml`
 > （**LLP/C2 平地 loco**，`d` 进入 Llp），从 Passive 启动。按 `d` 会直接释放保持并进入
 > Llp；按 `b` 的 FixStand 固定 PD 可能倒，人工实测可手动重置（已确认这属正常现象）。
-> 方向键是归一化 `±1`（不再是 `±5`），按一次置位、再按一次归零。
+> 方向键按**当前策略** `deploy.yaml` 的 `commands.base_velocity.ranges` 端点置位：
+> 例如 LLP 前进=1.0、后退=-0.5、横移=±1.0、转向=±1.57（Velocity 的横移上限是 0.5，转向是 1.0）。
+> 虚拟摇杆经 DDS/Axis 平滑会衰减，代码在注入端乘 2.5 饱和系数；策略 observation 再 clamp 到端点，
+> 所以最终 policy 命令就是 deploy 的端点。内部 raw 可能 >2，那不是速度超限。
+> 按一次置位、再按一次归零（`z` 也归零）。
 > 其他预设：`-c config_php.yaml` / `-c config_g1depth.yaml` / `-c config_zx.yaml`，并给
 > `unitree_mujoco` 加 `--depth-stream php|g1depth|zx`；越障路线用 `-c config_llp.yaml`
 > （`world_x`，建议配 `-o llp_train`）。自动测试（agent）可加
@@ -374,6 +378,7 @@ cd simulate/build
   实机直接推左摇杆（前后 / 左右）、右摇杆（转向），回中即站立。
 
   > `command` 列是 PHP 的 15 维 one-hot 方向索引（1/3/5/11 等），**不是速度 m/s**；
+  > PHP 的 deploy.yaml 没有 `commands` 范围，方向键回落为 ±1（虚拟摇杆内部同样饱和注入）。
   > 默认 `config.yaml` 是 Llp，走连续速度指令（`vx/vy/wz`），不会再出现这些方向索引。
 
 - **观测构成**：`[ actions(29), base_ang_vel(3), dof_pos(29), dof_vel(29), projected_gravity(3) ]`（共 93）
@@ -614,6 +619,8 @@ cd ~/g1_ws/unitree_rl_mjlab/simulate/build
 ./unitree_mujoco
 终端1带障碍物：
 ./unitree_mujoco -o llp --obstacle-dist 20.0
+障碍物有以下选项：
+php llp zx
 终端2：
 cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
 ./g1_ctrl -n lo

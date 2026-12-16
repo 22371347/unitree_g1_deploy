@@ -298,7 +298,7 @@ void State_Php::run()
     int ni = 0; // 0 = stand
     if (FSMState::lowstate) {
         auto & joy = FSMState::lowstate->joystick;   // Axis::operator()() 为非 const，需非 const 引用
-        constexpr float kDead = 0.2f; // 摇杆死区（键盘注入恒为 ±1，实机推杆超过死区即可）
+        constexpr float kDead = 0.2f; // 摇杆死区（键盘按当前策略范围端点，PHP 无 commands 时回落 ±1（内部虚拟摇杆饱和注入），实机推杆超过死区即可）
         const float ly = joy.ly(), lx = joy.lx(), rx = joy.rx();
         const bool fwd = (ly >  kDead), back = (ly < -kDead);
         const bool lft = (lx < -kDead), rgt  = (lx >  kDead);

@@ -167,6 +167,16 @@ private:
     float kbd_ly_ = 0.0f, kbd_lx_ = 0.0f, kbd_rx_ = 0.0f;
     bool  kbd_active_ = false;   // 上一帧是否在注入虚拟摇杆（用于回零时写一次后停止注入）
 
+    // Keyboard command magnitudes, read from the active policy's
+    // deploy.yaml -> commands.base_velocity.ranges (endpoints, not a fixed ±1).
+    struct KeyboardVelocityRange {
+        float vx_min = -1.0f, vx_max = 1.0f;
+        float vy_min = -1.0f, vy_max = 1.0f;
+        float wz_min = -1.0f, wz_max = 1.0f;
+    };
+    KeyboardVelocityRange kbd_range_;
+    std::string kbd_range_state_;
+
     // 键盘字母 -> 状态 id
     std::map<std::string, int> key_to_state_;
 
@@ -222,8 +232,42 @@ private:
         }
     }
 
+    void refresh_keyboard_velocity_range()
+    {
+        if (!currentState) return;
+        const std::string state = currentState->getStateString();
+        if (state == kbd_range_state_) return;
+        kbd_range_state_ = state;
+        kbd_range_ = KeyboardVelocityRange{};  // fallback ±1 for states without base_velocity ranges
+        try {
+            auto fsm_cfg = param::config["FSM"][state];
+            if (!fsm_cfg || !fsm_cfg["policy_dir"]) return;
+            const auto dir = param::parser_policy_dir(fsm_cfg["policy_dir"].as<std::string>());
+            const auto deploy = YAML::LoadFile((dir / "params" / "deploy.yaml").string());
+            const auto ranges = deploy["commands"]["base_velocity"]["ranges"];
+            if (!ranges) return;
+            auto read = [&](const char* key, float& lo, float& hi) {
+                const auto node = ranges[key];
+                if (node && node.size() == 2) {
+                    lo = node[0].as<float>();
+                    hi = node[1].as<float>();
+                }
+            };
+            read("lin_vel_x", kbd_range_.vx_min, kbd_range_.vx_max);
+            read("lin_vel_y", kbd_range_.vy_min, kbd_range_.vy_max);
+            read("ang_vel_z", kbd_range_.wz_min, kbd_range_.wz_max);
+            spdlog::info("FSM: keyboard velocity range for '{}': vx=[{:.3f},{:.3f}] vy=[{:.3f},{:.3f}] wz=[{:.3f},{:.3f}]",
+                         state, kbd_range_.vx_min, kbd_range_.vx_max,
+                         kbd_range_.vy_min, kbd_range_.vy_max,
+                         kbd_range_.wz_min, kbd_range_.wz_max);
+        } catch (const std::exception& e) {
+            spdlog::warn("FSM: can't read keyboard velocity range for state '{}': {} (fallback ±1)", state, e.what());
+        }
+    }
+
     void apply_keyboard_joystick()
     {
+        refresh_keyboard_velocity_range();
         // 状态主动请求清空虚拟摇杆（如进入 PHP 时希望默认 0 指令 = 站立）
         if (FSMState::reset_joystick_request.exchange(false)) {
             kbd_ly_ = kbd_lx_ = kbd_rx_ = 0.0f;
@@ -232,12 +276,21 @@ private:
         // 键盘模拟手柄摇杆（toggle 式）：按一次置位，再按一次归零
         if (FSMState::keyboard->on_pressed) {
             const std::string key = FSMState::keyboard->key();
-            if      (key == "up")    kbd_ly_ = (kbd_ly_ > 0.0f) ? 0.0f : 1.0f;   // 前进
-            else if (key == "down")  kbd_ly_ = (kbd_ly_ < 0.0f) ? 0.0f : -1.0f;  // 后退
-            else if (key == "right")  kbd_lx_ = (kbd_lx_ > 0.0f) ? 0.0f : 1.0f;   // 右移
-            else if (key == "left") kbd_lx_ = (kbd_lx_ < 0.0f) ? 0.0f : -1.0f;  // 左移
-            else if (key == "e")     kbd_rx_ = (kbd_rx_ > 0.0f) ? 0.0f : 1.0f;   // 右转
-            else if (key == "q")     kbd_rx_ = (kbd_rx_ < 0.0f) ? 0.0f : -1.0f;  // 左转
+            // 目标 = 当前策略 deploy.yaml ranges 的对应端点：
+            // up=lin_vel_x[1], down=lin_vel_x[0], right/left=∓lin_vel_y 端点,
+            // e/q=∓ang_vel_z 端点（观测里 vy=-lx, wz=-rx）。
+            //
+            // 注意：这是“虚拟摇杆”，DDS LowState 更新 + Axis::smooth 会把注入值
+            // 衰减到约一半（这就是之前 up 的 policy 命令只有 ~0.5 的原因）。
+            // 所以注入时乘一个饱和系数；策略 observation 仍会 clamp 到 deploys
+            // 端点，最终 policy 命令精确等于 deploy.yaml 的上/下限。
+            constexpr float kVirtualJoystickGain = 2.5f;
+            if      (key == "up")    kbd_ly_ = (kbd_ly_ > 0.0f) ? 0.0f : kbd_range_.vx_max * kVirtualJoystickGain;
+            else if (key == "down")  kbd_ly_ = (kbd_ly_ < 0.0f) ? 0.0f : kbd_range_.vx_min * kVirtualJoystickGain;
+            else if (key == "right") kbd_lx_ = (kbd_lx_ > 0.0f) ? 0.0f : -kbd_range_.vy_min * kVirtualJoystickGain;
+            else if (key == "left")  kbd_lx_ = (kbd_lx_ < 0.0f) ? 0.0f : -kbd_range_.vy_max * kVirtualJoystickGain;
+            else if (key == "e")     kbd_rx_ = (kbd_rx_ > 0.0f) ? 0.0f : -kbd_range_.wz_min * kVirtualJoystickGain;
+            else if (key == "q")     kbd_rx_ = (kbd_rx_ < 0.0f) ? 0.0f : -kbd_range_.wz_max * kVirtualJoystickGain;
             else if (key == "z")     { kbd_ly_ = kbd_lx_ = kbd_rx_ = 0.0f; }     // 急停
         }
         // 写回 joystick 摇杆（velocity_commands 观测读取；DDS 每帧会清零，故在仿真里需持续注入）。
