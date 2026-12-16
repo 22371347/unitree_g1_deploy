@@ -18,6 +18,7 @@ include_directories(
   mujoco/include
   mujoco/simulate
   src/lodepng
+  ${PROJECT_SOURCE_DIR}/../deploy/include
 )
 link_directories(mujoco/lib)
 

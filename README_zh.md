@@ -305,6 +305,17 @@ cd deploy/robots/g1/build
 进入后可通过键盘 `a` `b` `c` `d` 切换四个状态进行观测
 （`a`=Passive，`b`=FixStand，`c`=Velocity，`d`=当前预设里的自定义策略）。
 
+> **默认仿真/默认配置（人工实测）**：`simulate/config.yaml` 默认只渲染 LLP 深度流、开一个
+> 视窗，机器人在 FixStand 位姿先保持；默认场景仍是 LLP 箱（平地测试加 `-o none`）；`./g1_ctrl -n lo` 加载默认 `config.yaml`
+> （**LLP/C2 平地 loco**，`d` 进入 Llp），从 Passive 启动。按 `d` 会直接释放保持并进入
+> Llp；按 `b` 的 FixStand 固定 PD 可能倒，人工实测可手动重置（已确认这属正常现象）。
+> 方向键是归一化 `±1`（不再是 `±5`），按一次置位、再按一次归零。
+> 其他预设：`-c config_php.yaml` / `-c config_g1depth.yaml` / `-c config_zx.yaml`，并给
+> `unitree_mujoco` 加 `--depth-stream php|g1depth|zx`；越障路线用 `-c config_llp.yaml`
+> （`world_x`，建议配 `-o llp_train`）。自动测试（agent）可加
+> `--headless --init-pose simulate/init_pose_llp.yaml --hold-until-policy --hold-until-policy-ready`
+> 和 `./g1_ctrl` 的 `--start-state Llp --cmd ...`；人工不需要这些复杂开关。
+
 > [!TIP]
 > 上面的 `./g1_ctrl -n lo` 加载的是默认 `config.yaml`。若要跑某个预设（如 PHP），
 > 加上 `-c`：`./g1_ctrl -n lo -c config_php.yaml`。
@@ -337,10 +348,13 @@ cd simulate/build
 
 #### 4.2.1 PHP 感知跑酷策略（State_Php，预设 `config_php.yaml`，键盘 `d` 进入）
 
-- **启动**：本策略在**独立预设** `config_php.yaml` 中，默认 `config.yaml` 不含 `Php` 状态：
+- **启动**：本策略在**独立预设** `config_php.yaml` 中，默认 `config.yaml` 不含 `Php` 状态。
+  默认仿真只渲染 llp 流，所以 PHP 需要显式选择 PHP 深度流：
   ```bash
-  cd deploy/robots/g1/build
-  ./g1_ctrl -n lo -c config_php.yaml
+  # 终端1
+  cd simulate/build && ./unitree_mujoco --depth-stream php
+  # 终端2
+  cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_php.yaml
   ```
 - **状态号**：`Php` 使用 `id: 4` —— 设计时预留给自定义策略的序号，对应键盘 `d`。
 - **进入**：在 `g1_ctrl` 终端按键盘 `d`（或手柄 `RB + Y`）进入 PHP；**进入时默认 0 指令（站立）**。
@@ -350,14 +364,17 @@ cd simulate/build
 
   | 按键 | 虚拟摇杆 | 行为 | `command` |
   |---|---|---|---|
-  | ↑ | `ly=+5` | 前进（**再按一下归零 = 站立**） | 1 |
-  | ↓ | `ly=-5` | 后退（再按一下归零） | 11 |
-  | ← / → | `lx=∓5` | 左 / 右横移 90°（再按一下归零） | 3 / 5 |
-  | q / e | `rx=∓5` | 左 / 右原地转（再按一下归零） | 3 / 5 |
-  | ↑ + ← / ↑ + → | `ly=+5, lx=∓5` | 左前 / 右前 45° | 2 / 4 |
+  | ↑ | `ly=+1` | 前进（**再按一下归零 = 站立**） | 1 |
+  | ↓ | `ly=-1` | 后退（再按一下归零） | 11 |
+  | ← / → | `lx=∓1` | 左 / 右横移 90°（再按一下归零） | 3 / 5 |
+  | q / e | `rx=∓1` | 左 / 右原地转（再按一下归零） | 3 / 5 |
+  | ↑ + ← / ↑ + → | `ly=+1, lx=∓1` | 左前 / 右前 45° | 2 / 4 |
   | `z` | 全部归零 | 停止 / 站立 | 0 |
 
   实机直接推左摇杆（前后 / 左右）、右摇杆（转向），回中即站立。
+
+  > `command` 列是 PHP 的 15 维 one-hot 方向索引（1/3/5/11 等），**不是速度 m/s**；
+  > 默认 `config.yaml` 是 Llp，走连续速度指令（`vx/vy/wz`），不会再出现这些方向索引。
 
 - **观测构成**：`[ actions(29), base_ang_vel(3), dof_pos(29), dof_vel(29), projected_gravity(3) ]`（共 93）
   `+ velocity_command(15) + depth_latent(32) = 140`；`time_step` 恒为 0。
@@ -386,7 +403,7 @@ cd simulate/build
 > [!NOTE]
 > 深度共享内存 `depth_raw_shm` 由 `unitree_mujoco` 创建；若先启动 `g1_ctrl` 再启动仿真，进入 PHP 时会自动重连该 shm。
 
-#### 4.2.1 LLP 深度学生策略（config_llp.yaml / State_Llp）
+#### 4.2.1 LLP 深度学生策略（config.yaml / config_llp.yaml / State_Llp）
 
 `LLP`（LightLP 深度学生，ckpt C2_8000）与本框架的 PHP 是**两套不同契约**，因此使用独立的
 `State_Llp`（不复用 `State_Php`）：
@@ -402,13 +419,16 @@ cd simulate/build
 - **深度**：`48×64`（H×W，行优先、顶行在前），米制 `clip(0,5)/5`，30Hz 更新。
   仿真侧由 `scene_g1.xml` 的 `<camera name="llp_depth">`（torso_link，下俯 34°，fovy 70°）
   渲染并写入 `/dev/shm/llp_depth_shm`；**与 PHP 的 `d435i_depth`/`depth_raw_shm` 并存**，互不影响。
+  默认仿真只渲染 llp 流；PHP/G1Depth/ZX 需显式 `--depth-stream php|g1depth|zx`。
   实机换成同契约（64×48 float32 米制、顶行在前）的真深度源即可。
 - **速度指令**：直接用摇杆（`vx=ly, vy=-lx, wz=-rx`，范围见 deploy.yaml 的 `commands`）。
 - **配置项**（`config_llp.yaml` 的 `FSM.Llp`）：`depth_shm`、`disable_depth`（喂全量程，A/B）、
   `depth_noise`（复现训练深度噪声：σ=0.0025+0.01d + 尺度抖动）、`bad_orientation_limit`。
 
 ```bash
-# 仿真：先起 unitree_mujoco（会创建 depth_raw_shm 与 llp_depth_shm），再：
+# 平地 loco（默认 config.yaml 就是 LLP/C2 平地 loco 预设；d 进入 Llp）
+cd deploy/robots/g1/build && ./g1_ctrl -n lo
+# 越障 world_x 路线（config_llp.yaml）：
 cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_llp.yaml
 # 键盘 d / 手柄 RB+Y 进入；方向键或摇杆给速度指令
 ```

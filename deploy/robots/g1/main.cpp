@@ -58,8 +58,9 @@ int main(int argc, char** argv)
         exit(-1);
     }
 
-    // Initialize FSM
-    auto fsm = std::make_unique<CtrlFSM>(param::config["FSM"]);
+    // Initialize FSM; plant-mode handshake is only used with the loopback simulator.
+    const bool simulation = (vm["network"].as<std::string>() == "lo");
+    auto fsm = std::make_unique<CtrlFSM>(param::config["FSM"], simulation);
     int start_state_id = 0;
     if (!sim2real::diag.start_state.empty())
     {

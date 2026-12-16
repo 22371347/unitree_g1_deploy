@@ -11,6 +11,8 @@
 #include <string>
 
 #include "FSMState.h"
+#include "plant_mode_shm.h"
+#include <thread>
 
 class CtrlFSM
 {
@@ -22,7 +24,7 @@ public:
 
     }
 
-    CtrlFSM(YAML::Node cfg)
+    CtrlFSM(YAML::Node cfg, bool simulation = false) : simulation_(simulation)
     {
         auto fsms = cfg["_"]; // enabled FSMs
 
@@ -93,6 +95,28 @@ public:
         spdlog::info("FSM: keyboard map: {}", desc);
     }
 
+    void ensure_plant_mode()
+    {
+        if (!simulation_ || plant_mode_) return;
+        plant_mode_ = plant_mode::Attach();
+    }
+
+    // 0 = original/real plant (Passive/FixStand), 1 = training plant (policies).
+    void set_plant_mode_for_state(const std::string& state_name)
+    {
+        ensure_plant_mode();
+        if (!plant_mode_) return;
+        const uint32_t desired = (state_name == "Passive" || state_name == "FixStand") ? 0u : 1u;
+        const uint32_t seq = plant_mode_->seq.load(std::memory_order_relaxed) + 1;
+        plant_mode_->mode.store(desired, std::memory_order_relaxed);
+        plant_mode_->seq.store(seq, std::memory_order_release);
+        for (int i = 0; i < 200; ++i) {
+            if (plant_mode_->ack.load(std::memory_order_acquire) == seq) return;
+            usleep(1000);
+        }
+        spdlog::warn("FSM: plant-mode handshake timeout for state '{}' (mode {})", state_name, desired);
+    }
+
     void start(int initial_state_id = 0) 
     {
         // Start From State_Passive unless a specific initial state was requested.
@@ -108,6 +132,7 @@ public:
                 }
             }
         }
+        set_plant_mode_for_state(currentState->getStateString());
         currentState->enter();
 
         fsm_thread_ = std::make_shared<unitree::common::RecurrentThread>(
@@ -144,6 +169,9 @@ private:
 
     // 键盘字母 -> 状态 id
     std::map<std::string, int> key_to_state_;
+
+    bool simulation_ = false;
+    plant_mode::Shared* plant_mode_ = nullptr;
 
     void run_()
     {
@@ -184,6 +212,7 @@ private:
                 if(state->isState(nextStateMode))
                 {
                     spdlog::info("FSM: Change state from {} to {}", currentState->getStateString(), state->getStateString());
+                    set_plant_mode_for_state(state->getStateString());
                     currentState->exit();
                     currentState = state;
                     currentState->enter();
@@ -203,12 +232,12 @@ private:
         // 键盘模拟手柄摇杆（toggle 式）：按一次置位，再按一次归零
         if (FSMState::keyboard->on_pressed) {
             const std::string key = FSMState::keyboard->key();
-            if      (key == "up")    kbd_ly_ = (kbd_ly_ > 0.0f) ? 0.0f : 5.0f;   // 前进
-            else if (key == "down")  kbd_ly_ = (kbd_ly_ < 0.0f) ? 0.0f : -5.0f;  // 后退
-            else if (key == "right")  kbd_lx_ = (kbd_lx_ > 0.0f) ? 0.0f : 5.0f;   // 右移
-            else if (key == "left") kbd_lx_ = (kbd_lx_ < 0.0f) ? 0.0f : -5.0f;  // 左移
-            else if (key == "e")     kbd_rx_ = (kbd_rx_ > 0.0f) ? 0.0f : 5.0f;   // 右转
-            else if (key == "q")     kbd_rx_ = (kbd_rx_ < 0.0f) ? 0.0f : -5.0f;  // 左转
+            if      (key == "up")    kbd_ly_ = (kbd_ly_ > 0.0f) ? 0.0f : 1.0f;   // 前进
+            else if (key == "down")  kbd_ly_ = (kbd_ly_ < 0.0f) ? 0.0f : -1.0f;  // 后退
+            else if (key == "right")  kbd_lx_ = (kbd_lx_ > 0.0f) ? 0.0f : 1.0f;   // 右移
+            else if (key == "left") kbd_lx_ = (kbd_lx_ < 0.0f) ? 0.0f : -1.0f;  // 左移
+            else if (key == "e")     kbd_rx_ = (kbd_rx_ > 0.0f) ? 0.0f : 1.0f;   // 右转
+            else if (key == "q")     kbd_rx_ = (kbd_rx_ < 0.0f) ? 0.0f : -1.0f;  // 左转
             else if (key == "z")     { kbd_ly_ = kbd_lx_ = kbd_rx_ = 0.0f; }     // 急停
         }
         // 写回 joystick 摇杆（velocity_commands 观测读取；DDS 每帧会清零，故在仿真里需持续注入）。

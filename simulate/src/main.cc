@@ -43,9 +43,51 @@
 #include "obstacle.h"
 #include "sim_release.h"
 #include "depth_shm.h"
+#include "plant_mode_shm.h"
 
 #define MUJOCO_PLUGIN_DIR "mujoco_plugin"
 #define NUM_MOTOR_IDL_GO 20
+
+static plant_mode::Shared* g_plant_mode = nullptr;
+
+// 0 = real/original plant (Passive/FixStand): 0.002 s / Euler / pyramidal / ±25 Nm,
+//     1 kHz async DDS PD.
+// 1 = training plant (learned policies): 0.005 s / implicitfast / elliptic /
+//     impratio 10 / ±50 Nm, synchronous 5 ms PD.
+static void ApplyPlantMode(mjModel* m, int mode)
+{
+  if (!m) return;
+  if (mode == 1) {
+    m->opt.timestep = 0.005;
+    m->opt.integrator = 3;   // implicitfast
+    m->opt.cone = 1;         // elliptic
+    m->opt.impratio = 10.0;
+  } else {
+    m->opt.timestep = 0.002;
+    m->opt.integrator = 0;   // Euler
+    m->opt.cone = 0;         // pyramidal
+    m->opt.impratio = 1.0;
+  }
+  m->opt.solver = 2;         // Newton (same in both profiles)
+  m->opt.iterations = 100;
+
+  const double lim = (mode == 1) ? 50.0 : 25.0;
+  for (const char* name : {"right_ankle_pitch", "right_ankle_roll", "waist_roll", "waist_pitch"}) {
+    const int ai = mj_name2id(m, mjOBJ_ACTUATOR, name);
+    if (ai >= 0) {
+      m->actuator_ctrlrange[2 * ai] = -lim;
+      m->actuator_ctrlrange[2 * ai + 1] = lim;
+    }
+  }
+
+  bool use_sync;
+  if (param::config.pd_auto) {
+    use_sync = (mode == 1);
+  } else {
+    use_sync = param::config.force_sync && !param::config.force_async;
+  }
+  g_use_sync_pd.store(use_sync);
+}
 
 extern "C"
 {
@@ -433,6 +475,7 @@ namespace
     mjtNum syncSim = 0;
     bool policy_ready_seen = false;
     std::chrono::steady_clock::time_point policy_ready_t0;
+    uint32_t last_plant_seq = 0;
 
     // ChannelFactory::Instance()->Init(0);
     // UnitreeDds ud(d);
@@ -519,6 +562,21 @@ namespace
         // run only if model is present
         if (m)
         {
+          // Controller-published plant/PD profile (real vs training).
+          if (g_plant_mode) {
+            const uint32_t seq = g_plant_mode->seq.load(std::memory_order_acquire);
+            if (seq != last_plant_seq) {
+              const uint32_t mode = g_plant_mode->mode.load(std::memory_order_relaxed);
+              {
+                std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+                ApplyPlantMode(m, static_cast<int>(mode));
+              }
+              g_plant_mode->ack.store(seq, std::memory_order_release);
+              last_plant_seq = seq;
+              sim.speed_changed = true;
+            }
+          }
+
           // running (optionally held at the initial pose until a controller
           // commands non-zero joint stiffness, e.g. when Llp becomes active)
           bool held_for_controller =
@@ -638,7 +696,7 @@ namespace
                 // call mj_step
                 {
                   std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
-                  if (param::config.sync_pd && g_bridge)
+                  if (g_use_sync_pd.load() && g_bridge)
                       g_bridge->ApplyLowCmd();
                   mj_step(m, d);
                 }
@@ -709,6 +767,10 @@ void PhysicsThread(mj::Simulate *sim, const char *filename)
       ApplyInitPose(m, d);
       OpenTrace(m);
       mj_forward(m, d);
+      {
+        std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+        ApplyPlantMode(m, 0);  // start in the real-profile while Passive/FixStand
+      }
 
       // allocate ctrlnoise
       free(ctrlnoise);
@@ -851,6 +913,21 @@ int main(int argc, char **argv)
   if(param::config.robot_scene.is_relative()) {
     param::config.robot_scene = proj_dir.parent_path() / param::config.robot_scene;
   }
+  // Manual-test default: held in the FixStand pose; the agent passes
+  // --init-pose simulate/init_pose_llp.yaml when it wants the training default.
+  if (param::config.init_pose_file.empty()) {
+    param::config.init_pose_file =
+        (proj_dir.parent_path() / "simulate" / "init_pose_fixstand.yaml").string();
+  }
+  std::printf("[sim] depth_stream=%s hold_until_policy=%d hold_ready=%d pd_auto=%d force_sync=%d force_async=%d init_pose=%s\n",
+              param::config.depth_stream.c_str(),
+              static_cast<int>(param::config.hold_until_policy),
+              static_cast<int>(param::config.hold_until_policy_ready),
+              static_cast<int>(param::config.pd_auto),
+              static_cast<int>(param::config.force_sync),
+              static_cast<int>(param::config.force_async),
+              param::config.init_pose_file.c_str());
+  std::fflush(stdout);
 
   // simulate object encapsulates the UI
   auto sim = std::make_unique<mj::Simulate>(
@@ -876,6 +953,13 @@ int main(int argc, char **argv)
   {
     g_policy_ready = reinterpret_cast<uint32_t*>(policy_ready_writer.data());
     *g_policy_ready = 0;
+  }
+
+  // Plant/PD mode handshake (real Passive/FixStand vs training policies).
+  g_plant_mode = plant_mode::Create();
+  if (!g_plant_mode) {
+    std::printf("[sim] WARNING: failed to create plant-mode shm; using static plant/PD mode\n");
+    std::fflush(stdout);
   }
 
   // Depth camera: create the hidden offscreen GL context on the main thread

@@ -214,16 +214,24 @@ public:
         if(lowstate->joystick) { lowstate->joystick->update(); }
         static auto rate_t0 = std::chrono::steady_clock::now();
         static int low_ok = 0, low_fail = 0, high_ok = 0;
-        // lowcmd
-        {
+        // lowcmd.  Always run this so g_lowcmd_active is set even while physics
+        // is held (the hold-until-policy check depends on it).  In sync-policy
+        // mode the physics thread overwrites ctrl just before mj_step; the bridge
+        // call here is only the active/hold signal plus a harmless refresh.
+        if (g_use_sync_pd.load(std::memory_order_relaxed)) {
             std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+            ApplyLowCmd();
+        } else {
+            // Real-state (async) mode: base behaviour — the 1 kHz bridge applies
+            // PD without the physics mutex.
             ApplyLowCmd();
         }
 
         // lowstate
         if(lowstate->trylock()) {
             {
-                std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+                std::unique_lock<std::mutex> lock_mj(g_mj_mutex, std::defer_lock);
+                if (g_use_sync_pd.load(std::memory_order_relaxed)) lock_mj.lock();
                 for(int i(0); i<num_motor_; i++) {
                     lowstate->msg_.motor_state()[i].q() = mj_data_->sensordata[i];
                     lowstate->msg_.motor_state()[i].dq() = mj_data_->sensordata[i + num_motor_];
@@ -270,7 +278,8 @@ public:
         // highstate
         if(highstate->trylock()) {
             {
-                std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+                std::unique_lock<std::mutex> lock_mj(g_mj_mutex, std::defer_lock);
+                if (g_use_sync_pd.load(std::memory_order_relaxed)) lock_mj.lock();
                 if(frame_pos_adr_ >= 0) {
                     highstate->msg_.position()[0] = mj_data_->sensordata[frame_pos_adr_ + 0];
                     highstate->msg_.position()[1] = mj_data_->sensordata[frame_pos_adr_ + 1];

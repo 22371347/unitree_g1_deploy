@@ -67,11 +67,15 @@ inline struct SimulationConfig
     // Hold physics for this many wall-clock seconds while the controller connects
     // and the policy state becomes active (simulates a robot held before release).
     double start_delay_s = 0.0;
-    bool hold_until_policy = false;
+    bool hold_until_policy = true;  // manual workflow: hold at init pose until controller kp>0
     bool hold_until_policy_ready = false;
     bool headless = false;
     std::string depth_stream = "llp";  // all | llp | php | g1depth | zx (comma-separated)
-    bool sync_pd = false;  // compute PD in the physics step instead of the async DDS bridge
+    bool sync_pd = true;   // policy-mode PD default (auto); kept for compatibility
+    bool pd_auto = true;   // auto: Passive/FixStand use async+real plant, policies use sync+training plant
+    bool force_sync = false;
+    bool force_async = false;
+    bool no_hold = false;
     double policy_ready_settle_ms = 20.0;  // hold after first policy action is signalled
     int bridge_hz = 1000;  // simulated DDS/PD bridge rate (real robot firmware is 1 kHz)
 
@@ -155,11 +159,13 @@ inline po::variables_map helper(int argc, char** argv)
         ("trace", po::value<std::string>(&config.trace_file), "write robot state CSV trace to this path")
         ("trace-hz", po::value<double>(&config.trace_hz), "trace sampling rate (Hz); --trace-hz 50")
         ("start-delay", po::value<double>(&config.start_delay_s), "hold physics for this many seconds after model load")
-        ("hold-until-policy", po::bool_switch(&config.hold_until_policy), "keep robot at initial pose until LowCmd kp>0")
+        ("hold-until-policy", po::value<bool>(&config.hold_until_policy)->default_value(true)->zero_tokens()->implicit_value(true), "keep robot at initial pose until LowCmd kp>0 (default)")
         ("hold-until-policy-ready", po::bool_switch(&config.hold_until_policy_ready), "also wait until the first policy action is written")
         ("headless", po::bool_switch(&config.headless), "skip the interactive viewer rendering loop (depth cameras still run)")
         ("depth-stream", po::value<std::string>(&config.depth_stream), "render only these depth streams: all|llp|php|g1depth|zx (comma-separated)")
-        ("sync-pd", po::bool_switch(&config.sync_pd), "compute PD torque synchronously in each physics step (training-like actuator)")
+        ("sync-pd", po::bool_switch(&config.force_sync), "force synchronous PD for all states (default: automatic per state)")
+        ("async-pd", po::bool_switch(&config.force_async), "force the asynchronous 1 kHz DDS bridge for all states")
+        ("no-hold", po::bool_switch(&config.no_hold), "do not hold the robot at the initial pose while waiting for a controller")
         ("policy-ready-settle-ms", po::value<double>(&config.policy_ready_settle_ms), "hold this many ms after first policy action before releasing physics")
         ("bridge-hz", po::value<int>(&config.bridge_hz), "simulated DDS/PD bridge rate (Hz); default 1000")
     ;
@@ -167,6 +173,17 @@ inline po::variables_map helper(int argc, char** argv)
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
     po::notify(vm);
+    if (config.force_sync || config.force_async) {
+        config.pd_auto = false;
+        config.sync_pd = config.force_sync && !config.force_async;
+    } else {
+        config.pd_auto = true;
+        config.sync_pd = true;
+    }
+    if (config.no_hold) {
+        config.hold_until_policy = false;
+        config.hold_until_policy_ready = false;
+    }
     
     if (vm.count("help"))
     {

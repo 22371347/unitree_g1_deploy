@@ -1,0 +1,12 @@
+# Manual-test default: the robot is held in its FixStand pose (matching the real
+# suspended/held test), the controller starts Passive and the user presses b
+# (FixStand) and then c/d (policy).  The agent's policy tests pass
+# --init-pose simulate/init_pose_llp.yaml (training default) explicitly.
+root_pos: [0.0, 0.0, 0.7842]
+joints: [
+  -0.1, 0, 0, 0.3, -0.2, 0,
+  -0.1, 0, 0, 0.3, -0.2, 0,
+  0, 0, 0, 0.35, 0.18, 0,
+  0.87, 0, 0, 0, 0.35, -0.18,
+  0, 0.87, 0, 0, 0
+]
