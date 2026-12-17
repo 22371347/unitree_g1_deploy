@@ -442,14 +442,16 @@ cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_llp.yaml
 > `UNIFIED_VAULT_CMD_MODE=constant` + `FRAME=body` + `A_YAW=0.8` + `switch_dist 2.5/4.0`
 > （机器人从训练箱前 2.5/4.0 m 的默认站姿出生，越障后切回 loco）。`config_llp.yaml`
 > 的 `world_x` / `pass_x` 是 **C2 旧口径**，不能用它复现 D50 的 81.5/73.4。
-> 已新增诊断预设 `config_d50_vault.yaml`（**只实现 vault 段的 constant/body+A_YAW**）
-> 和 `simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml`。**它还缺少 D50 的 post-vault 命令**：
-> 训练/评测 `UNIFIED_POST_VAULT_LOCO=1` 会在 `far_x+0.1`（C++ 8.517）起用 1 s ramp
-> 切回**随机 loco (vx/vy/wz)**（`POST_VAULT_MODE=loco`、`VX_MIN=0`、`GATE_ON_PASS=1` 时要
-> 等 `vault_box_passed`）。**因此当前 `config_d50_vault` 不是完整 D50 协议；用它跑出的
-> C++ 2.5/3/4 m 倒地不能用于判断 D50 策略/plant/显式 PD**。补 post-vault 并重测前，
-> 不要按“命令修复不够/策略泛化问题”改训练。校正见报告 §11.8；`config_llp_loco` 的 stick
-> 也只是 C2/手动 loco。
+> 已新增/补齐 D50 预设 `config_d50_vault.yaml` 和
+> `simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml`：现在实现了 D50 完整命令
+> `vault constant/body+A_YAW → far_x+0.1（8.517）起 1 s ramp → 随机 loco`
+> （`post_vault=true`、`box_far_x=8.417`、`post_vault_mode=loco`、`vx_min=0`、
+> `post_vault_gate_on_pass=true`，等 `vault_box_passed`；`hold_fwd` 可选）。
+> **2026-12-17 16:04 重测：C++ 2.5/3.0/4.0 m 仍倒（过箱后 x≈8.86/9.03/9.56）；
+> gate=0 的 2.5 m 也倒（x≈9.0）**。所以缺 post-vault 是真实契约 bug，但补上后
+> **仍不足以**解释全部 C++ 倒地；剩余候选是显式 PD/plant/起点/`bad_orientation`。
+> 不要把这次单次 C++ 结果直接等同 81.5/73.4 的统计，也不要据此下“策略泛化”结论。
+> 详见报告 §11.8/§11.9；`config_llp_loco` 的 stick 只是 C2/手动 loco。
 >
 > **`-o llp` 与 `-o llp_train` 不是一回事**：`-o llp` 是默认近边 3.0 m 的通用箱；
 > `-o llp_train` 才是训练一致的摆放（近边 8.017 m、箱长 10 m）。`config_llp.yaml` 的

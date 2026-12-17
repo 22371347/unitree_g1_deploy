@@ -45,6 +45,14 @@ std::atomic<double> g_policy_hz{0.0};
 // ---- 指令模式 / 延迟（对照训练代码）----
 bool  g_cmd_world_x = false;
 bool  g_cmd_constant_body = false;
+bool  g_cmd_post_vault = false;
+float g_cmd_box_far_x = NAN;
+float g_cmd_post_vault_margin = 0.1f;
+float g_cmd_post_vault_ramp_s = 1.0f;
+float g_cmd_post_vault_vx_min = 0.0f;
+bool  g_cmd_post_vault_gate_on_pass = true;
+float g_cmd_post_vault_reset_x = NAN;
+std::string g_cmd_post_vault_mode = "loco";
 float g_cmd_vx = 1.0f;
 float g_cmd_yaw_k = 0.8f;
 float g_cmd_yaw_clamp = 0.5f;
@@ -57,6 +65,57 @@ std::deque<std::vector<float>> g_depth_ring;      // 延迟用（按相机帧入
 std::vector<float> g_depth_prev;                  // 上一帧内容（变化检测）
 std::shared_ptr<unitree::robot::go2::subscription::SportModeState> g_odom;
 
+// ---- D50 post-vault command state (observation is called at 50 Hz) ----
+bool  g_post_vault_passed = false;
+int   g_post_vault_pass_count = 0;
+long  g_post_vault_last_episode = -1;
+bool  g_post_vault_have_loco = false;
+float g_post_vault_loco_vx = 0.0f;
+float g_post_vault_loco_vy = 0.0f;
+float g_post_vault_loco_wz = 0.0f;
+std::mt19937 g_post_vault_rng{20261217u};
+
+void SampleD50PostVaultLoco(float& vx, float& vy, float& wz)
+{
+    // D50 FT loco command distribution (UNIFIED_LOCO_* / [FT] log):
+    // low=0.15 side=0.30 lin=0.20 back=0.20 fwd_prob=0.60
+    // straight_wz=±0.4 back_wz=±0.3 vy=±0.5 wz=±0.6; straight vx 0.5~1.2,
+    // other lin vx [-0.5,1.0], back vx [-1.0,-0.5]; post-vault clamp vx>=vx_min.
+    std::uniform_real_distribution<float> U(0.0f, 1.0f);
+    const float u = U(g_post_vault_rng);
+    vx = 0.0f; vy = 0.0f; wz = 0.0f;
+    if (u < 0.15f) {
+        if (U(g_post_vault_rng) >= 0.6f) {
+            const float mag = U(g_post_vault_rng) * 0.1f;
+            const float th = U(g_post_vault_rng) * 2.0f * static_cast<float>(M_PI);
+            vx = mag * std::cos(th);
+            vy = mag * std::sin(th);
+        }
+    } else if (u < 0.45f) {
+        vx = 0.0f;
+        vy = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.5f;
+        wz = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.6f;
+    } else if (u < 0.65f) {
+        vy = 0.0f;
+        if (U(g_post_vault_rng) < 0.6f) {
+            vx = 0.5f + U(g_post_vault_rng) * 0.7f;      // 0.5..1.2
+            wz = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.4f;
+        } else {
+            vx = -0.5f + U(g_post_vault_rng) * 1.5f;     // -0.5..1.0
+            wz = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.6f;
+        }
+    } else if (u < 0.85f) {
+        vy = 0.0f;
+        vx = -1.0f + U(g_post_vault_rng) * 0.5f;         // -1.0..-0.5
+        wz = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.3f;
+    } else {
+        vx = -0.5f + U(g_post_vault_rng) * 1.5f;
+        vy = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.5f;
+        wz = (U(g_post_vault_rng) * 2.0f - 1.0f) * 0.6f;
+    }
+    vx = std::max(vx, g_cmd_post_vault_vx_min);
+}
+
 // 仿真里程计（unitree_mujoco 发布 rt/sportmodestate）；实机不可用时返回 false
 bool ReadOdomX(float& x)
 {
@@ -64,6 +123,16 @@ bool ReadOdomX(float& x)
     std::lock_guard<std::mutex> lock(g_odom->mutex_);
     x = static_cast<float>(g_odom->msg_.position()[0]);
     return std::isfinite(x);
+}
+
+// x + height for the D50 post-vault gate (vault_box_passed needs h > 0.55 m).
+bool ReadOdomXZ(float& x, float& z)
+{
+    if (!g_odom || g_odom->isTimeout()) return false;
+    std::lock_guard<std::mutex> lock(g_odom->mutex_);
+    x = static_cast<float>(g_odom->msg_.position()[0]);
+    z = static_cast<float>(g_odom->msg_.position()[2]);
+    return std::isfinite(x) && std::isfinite(z);
 }
 
 // Optional simulation-time clock published by the MuJoCo simulator.  Read-only,
@@ -190,6 +259,14 @@ void State_Llp::Configure(const RuntimeCfg& cfg)
 {
     g_cmd_world_x = cfg.world_x;
     g_cmd_constant_body = cfg.constant_body;
+    g_cmd_post_vault = cfg.post_vault;
+    g_cmd_box_far_x = cfg.box_far_x;
+    g_cmd_post_vault_margin = cfg.post_vault_margin;
+    g_cmd_post_vault_ramp_s = cfg.post_vault_ramp_s;
+    g_cmd_post_vault_vx_min = cfg.post_vault_vx_min;
+    g_cmd_post_vault_gate_on_pass = cfg.post_vault_gate_on_pass;
+    g_cmd_post_vault_reset_x = cfg.post_vault_reset_x;
+    g_cmd_post_vault_mode = cfg.post_vault_mode;
     g_cmd_vx = cfg.world_x_vx;
     g_cmd_yaw_k = cfg.yaw_k;
     g_cmd_yaw_clamp = cfg.yaw_clamp;
@@ -227,27 +304,76 @@ REGISTER_OBSERVATION(llp_velocity_command)
 
     auto& d = env->robot->data;
 
-    // D50 vault 口径：constant + body + A_YAW（没有 world_x 的 world→body 旋转，
-    // 也没有 pass_x 后归零；用于与 D50 trueclean 的 switch 越障命令对照）。
+    // D50 unified command:
+    //   1) vault: constant + body + A_YAW (no world_x rotation);
+    //   2) post-vault: after vault_box_passed and x > far_x+margin, ramp 1 s
+    //      to the random loco command (UNIFIED_POST_VAULT_LOCO=1 default).
     if (g_cmd_constant_body) {
         const Eigen::Quaternionf& q = d.root_quat_w;
         const float yaw = std::atan2(2.0f * (q.w() * q.z() + q.x() * q.y()),
                                      1.0f - 2.0f * (q.y() * q.y() + q.z() * q.z()));
-        const float vx = g_cmd_vx;
-        float wz = 0.0f;
+        const float vx_base = g_cmd_vx;
+        float wz_base = 0.0f;
         float robot_x = 0.0f;
-        const bool have_odom = ReadOdomX(robot_x);
-        if (vx > 0.0f && g_cmd_yaw_k > 0.0f) {
-            wz = std::clamp(-g_cmd_yaw_k * yaw, -g_cmd_yaw_clamp, g_cmd_yaw_clamp);
+        float height = 0.0f;
+        const bool have_odom = ReadOdomXZ(robot_x, height);
+        const float up_z = 1.0f - 2.0f * (q.y() * q.y() + q.z() * q.z());
+        const float tilt = std::acos(std::clamp(up_z, -1.0f, 1.0f));
+        if (vx_base > 0.0f && g_cmd_yaw_k > 0.0f) {
+            wz_base = std::clamp(-g_cmd_yaw_k * yaw, -g_cmd_yaw_clamp, g_cmd_yaw_clamp);
             float ramp = 1.0f;
             if (have_odom && std::isfinite(g_cmd_box_near_x)) {
                 const float dist = g_cmd_box_near_x - robot_x;
                 ramp = std::clamp((dist - g_cmd_yaw_d_gate)
                                   / std::max(g_cmd_yaw_band, 1e-6f), 0.0f, 1.0f);
             }
-            wz *= ramp;
+            wz_base *= ramp;
         }
-        return std::vector<float>{vx, 0.0f, wz};
+        if (!g_cmd_post_vault || !std::isfinite(g_cmd_box_far_x) || !have_odom) {
+            return std::vector<float>{vx_base, 0.0f, wz_base};
+        }
+
+        // ---- vault_box_passed latch (training: x>far_x, upright<0.6, h>0.55, 15 steps) ----
+        const long ep = env->episode_length.load();
+        if (ep != g_post_vault_last_episode) {
+            g_post_vault_last_episode = ep;
+            g_post_vault_passed = false;
+            g_post_vault_pass_count = 0;
+            g_post_vault_have_loco = false;
+        }
+        if (std::isfinite(g_cmd_post_vault_reset_x) && robot_x < g_cmd_post_vault_reset_x) {
+            g_post_vault_passed = false;
+            g_post_vault_pass_count = 0;
+            g_post_vault_have_loco = false;
+        }
+        if (robot_x > g_cmd_box_far_x && tilt < 0.60f && height > 0.55f) {
+            if (++g_post_vault_pass_count >= 15) g_post_vault_passed = true;
+        } else {
+            g_post_vault_pass_count = 0;
+        }
+
+        const float start_x = g_cmd_box_far_x + g_cmd_post_vault_margin;
+        float ramp = std::clamp((robot_x - start_x) / std::max(g_cmd_post_vault_ramp_s, 1e-3f),
+                                0.0f, 1.0f);
+        if (g_cmd_post_vault_gate_on_pass && !g_post_vault_passed) ramp = 0.0f;
+        if (ramp <= 0.0f) {
+            return std::vector<float>{vx_base, 0.0f, wz_base};
+        }
+        if (g_cmd_post_vault_mode == "hold_fwd") {
+            // Optional D50 mode: fixed forward until far+1.5 then zero.
+            const float stop_x = g_cmd_box_far_x + 1.5f;
+            g_post_vault_loco_vx = (robot_x < stop_x) ? 1.0f : 0.0f;
+            g_post_vault_loco_vy = 0.0f;
+            g_post_vault_loco_wz = 0.0f;
+        } else if (!g_post_vault_have_loco) {
+            SampleD50PostVaultLoco(g_post_vault_loco_vx, g_post_vault_loco_vy,
+                                   g_post_vault_loco_wz);
+            g_post_vault_have_loco = true;
+        }
+        return std::vector<float>{
+            (1.0f - ramp) * vx_base + ramp * g_post_vault_loco_vx,
+            ramp * g_post_vault_loco_vy,
+            (1.0f - ramp) * wz_base + ramp * g_post_vault_loco_wz};
     }
 
     if (!g_cmd_world_x) {
@@ -414,6 +540,14 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
             ? cfg["command_mode"].as<std::string>() : "stick";
         rc.world_x = (mode == "world_x");
         rc.constant_body = (mode == "constant_body");
+        if (cfg["post_vault"]) rc.post_vault = cfg["post_vault"].as<bool>();
+        if (cfg["box_far_x"] && !cfg["box_far_x"].IsNull()) rc.box_far_x = cfg["box_far_x"].as<float>();
+        if (cfg["post_vault_margin"]) rc.post_vault_margin = cfg["post_vault_margin"].as<float>();
+        if (cfg["post_vault_ramp"]) rc.post_vault_ramp_s = cfg["post_vault_ramp"].as<float>();
+        if (cfg["post_vault_vx_min"]) rc.post_vault_vx_min = cfg["post_vault_vx_min"].as<float>();
+        if (cfg["post_vault_gate_on_pass"]) rc.post_vault_gate_on_pass = cfg["post_vault_gate_on_pass"].as<bool>();
+        if (cfg["post_vault_reset_x"] && !cfg["post_vault_reset_x"].IsNull()) rc.post_vault_reset_x = cfg["post_vault_reset_x"].as<float>();
+        if (cfg["post_vault_mode"]) rc.post_vault_mode = cfg["post_vault_mode"].as<std::string>();
         if (cfg["world_x_vx"]) rc.world_x_vx = cfg["world_x_vx"].as<float>();
         if (cfg["yaw_k"]) rc.yaw_k = cfg["yaw_k"].as<float>();
         if (cfg["yaw_wz_clamp"]) rc.yaw_clamp = cfg["yaw_wz_clamp"].as<float>();
@@ -433,6 +567,11 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
                      std::isfinite(rc.box_near_x) ? rc.box_near_x : -999.f,
                      std::isfinite(rc.pass_x) ? rc.pass_x : -999.f,
                      rc.depth_delay_frames);
+        spdlog::info("[State_Llp] post_vault={} box_far_x={} margin={} ramp_s={} vx_min={} gate={} mode={}",
+                     rc.post_vault ? 1 : 0,
+                     std::isfinite(rc.box_far_x) ? rc.box_far_x : -999.f,
+                     rc.post_vault_margin, rc.post_vault_ramp_s, rc.post_vault_vx_min,
+                     rc.post_vault_gate_on_pass ? 1 : 0, rc.post_vault_mode);
     }
 
     // 仿真里程计（world_x 门控用；真机不可用时自动退化为“始终纠偏”）
