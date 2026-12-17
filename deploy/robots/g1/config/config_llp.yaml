@@ -5,6 +5,11 @@
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 越障策略(Llp, world_x)。
 #  默认 config.yaml / config_llp_loco.yaml 是同一 C2 策略的平地 stick 版本；
+#  ⚠️ D50 策略（当前 policy.onnx = D50 model_10000，hash 与 Isaac 导出一致）的训练/评测口径是
+#     UNIFIED_VAULT_CMD_MODE=constant + FRAME=body + A_YAW=0.8 + switch_dist 2.5/4.0，
+#     越障后切回 loco。本预设的 world_x / pass_x 是 C2 旧口径，**不是 D50 评测口径**；
+#     D50 的 81.5/73.4 不能直接用本预设复现，需先在 g1_deploy 增加 constant/body+A_YAW+
+#     switch/post-vault 路线（当前未实现）。
 #  本预设的 Llp 用 command_mode: world_x（自动向世界 +X 前进 + 航向纠偏），
 #  **方向键/摇杆不参与**，且 box_near_x/pass_x 按 `-o llp_train` 填写。
 #  若用 `-o llp`（近边 3.0 m），请同时把 box_near_x 改 3.0、pass_x 改 3.9。
@@ -122,7 +127,7 @@ FSM:
     depth_delay_frames: 0       # 深度延迟（单位=相机帧）。训练 C2 为 2~3；A/B 时可试 2
     # ---- 速度指令（对照训练代码 unified_velocity_command / _play_position_command）----
     # stick   : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
-    # world_x : 训练等价 —— 恒定向世界 +X vx，转机体系 (vx cos yaw, -vx sin yaw)，
+    # world_x : **C2 训练口径**（不是 D50：D50 是 constant+body+A_YAW）—— 恒定向世界 +X vx，转机体系 (vx cos yaw, -vx sin yaw)，
     #           并叠加航向纠偏 wz = clamp(-yaw_k*yaw, ±yaw_wz_clamp)，
     #           距障碍近边 < yaw_d_gate 后在 yaw_band 内线性关掉（翻越段不纠偏），
     #           机器人 x > pass_x 后指令归零。

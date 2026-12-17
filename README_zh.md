@@ -438,6 +438,14 @@ cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_llp.yaml
 # 键盘 d / 手柄 RB+Y 进入；平地 stick 才用方向键/摇杆给速度指令
 ```
 
+> **D50 策略（当前 `policy.onnx`）的评测口径特别注意**：D50 训练/评测用
+> `UNIFIED_VAULT_CMD_MODE=constant` + `FRAME=body` + `A_YAW=0.8` + `switch_dist 2.5/4.0`
+> （机器人从训练箱前 2.5/4.0 m 的默认站姿出生，越障后切回 loco）。当前 `config_llp.yaml`
+> 的 `world_x` / `pass_x` 是 **C2 旧口径**，且没有越障后切回 loco 的 route switch；所以
+> **不能用当前 g1_deploy 的 `config_llp.yaml` 复现 D50 的 81.5/73.4**。要复现需先增加
+> D50 的 constant/body+A_YAW+switch/post-vault 命令；`config_llp_loco.yaml` 的 stick 也只
+> 是 C2/手动 loco，不是 D50 的 constant/body+switch。详见报告 §11。
+>
 > **`-o llp` 与 `-o llp_train` 不是一回事**：`-o llp` 是默认近边 3.0 m 的通用箱；
 > `-o llp_train` 才是训练一致的摆放（近边 8.017 m、箱长 10 m）。`config_llp.yaml` 的
 > `world_x` 的 `box_near_x=8.017` / `pass_x=8.917` 是按 `llp_train` 填的；若用 `-o llp`，
