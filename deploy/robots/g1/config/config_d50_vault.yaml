@@ -5,6 +5,10 @@
 #  实机: ./g1_ctrl -c config_d50_vault.yaml
 # =====================================================================
 #  本预设近似 D50 的 vault 命令：constant + body(vx,vy=0) + A_YAW=0.8。
+#  ⚠️ 只实现 vault 段；**缺少 D50 post-vault 命令**：训练/评测在 far_x+0.1（C++ 8.517）
+#     起用 1 s ramp 切回随机 loco（UNIFIED_POST_VAULT_LOCO=1；POST_VAULT_MODE=loco；
+#     VX_MIN=0；GATE_ON_PASS=1 时等 vault_box_passed）。因此本预设不是完整 D50 协议；
+#     用它跑的 C++ 2.5/3/4 m 倒地不能用来判断策略/plant/显式 PD。补 post-vault 后重测。
 #  只实现 vault 段的 constant/body+A_YAW；**没有**自动切回随机 loco，也没有
 #  switch_dist 评测/自适应起点；起点由 init_pose_llp_switch*.yaml 指定。
 #  D50 trueclean 的完整 81.5/73.4 不能由本预设单独评估（见 HANDOFF 报告 §11），
