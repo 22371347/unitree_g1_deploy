@@ -1,0 +1,153 @@
+# =====================================================================
+#  D50 越障诊断预设 (config_d50_vault.yaml)
+#  仿真: ./g1_ctrl -n lo -c config_d50_vault.yaml
+#  （配 ./unitree_mujoco -o llp_train + simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml）
+#  实机: ./g1_ctrl -c config_d50_vault.yaml
+# =====================================================================
+#  本预设近似 D50 的 vault 命令：constant + body(vx,vy=0) + A_YAW=0.8。
+#  只实现 vault 段的 constant/body+A_YAW；**没有**自动切回随机 loco，也没有
+#  switch_dist 评测/自适应起点；起点由 init_pose_llp_switch*.yaml 指定。
+#  D50 trueclean 的完整 81.5/73.4 不能由本预设单独评估（见 HANDOFF 报告 §11），
+#  本预设用于隔离“命令/坐标系 + 起点 + 箱”与“plant/执行器”的差距。
+#  当前 policy.onnx 为 D50 model_10000；若换回 C2，请用 config_llp.yaml（world_x）。
+# =====================================================================
+
+#  LLP 策略相关资产：
+#   (1) 单 ONNX：config/policy/llp/exported/policy.onnx
+#       (obs[1,12672] -> action[1,29]，normalizer 已折叠)
+#   (2) 部署参数：config/policy/llp/params/deploy.yaml
+#       (29 维关节映射/PD/q_default、速度指令范围、7 项观测 × 4 帧)
+#   (3) 深度来源：/dev/shm/llp_depth_shm (float32, 48x64, 行优先, 米制, 30Hz)
+#       仿真由 unitree_mujoco 发布；实机使用同契约的真深度源
+#
+#  观测: depth_image(4×48×64) | velocity_command | projected_gravity
+#        | base_ang_vel | joint_pos_rel | joint_vel | last_action（各 4 帧）
+#  动作: q_target = q_default + 1.0 * action
+#
+#  按键（Llp 用 id 4，键盘 d）：
+#   键盘  a=Passive   b=FixStand   c=Velocity   d=Llp
+#         D50 constant/body+A_YAW vault 诊断：自动前进/航向纠偏，方向键不参与；
+#         平地站立/键盘移动请用 config.yaml 或 config_llp_loco.yaml。
+#   手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> Llp     LT+B -> Passive(急停)
+# =====================================================================
+
+# ---------------------------------------------------------------------
+#  键盘字母 -> 状态名（可选；不写则用 CtrlFSM 内置默认映射）
+# ---------------------------------------------------------------------
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Llp
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # LLP 深度学生策略（type: Llp -> State_Llp）
+    # id 4 = 设计时预留给自定义策略的序号，对应键盘 d
+    Llp:
+      id: 4
+      type: Llp
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      3,3,3,3,3,3,
+      3,3,3,3,3,3,
+      3,3,3,
+      3,3,3,3,3,3,3,
+      3,3,3,3,3,3,3,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Llp: RB + Y.on_pressed
+    kp: [
+      100,100,100,150,40,40,
+      100,100,100,150,40,40,
+      200,200,200,
+      40,40,40,40,40,40,40,
+      40,40,40,40,40,40,40,
+    ]
+    kd: [
+      2,2,2,4,2,2,
+      2,2,2,4,2,2,
+      5,5,5,
+      10,10,10,10,10,10,10,
+      10,10,10,10,10,10,10,
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [ -0.1, 0,0,0.3,-0.2,0,
+        -0.1, 0,0,0.3,-0.2,0,
+        0,0,0,
+        0.35, 0.18,0,0.87,0,0,0,
+        0.35,-0.18,0,0.87,0,0,0
+      ]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Llp: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- LLP 深度学生策略（type: Llp -> State_Llp）----
+  # 键盘 d 或 手柄 R1 + Y 切入；进入后方向键/摇杆给速度指令
+  Llp:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/llp
+    depth_shm: llp_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
+    disable_depth: false        # true -> 喂全量程深度（A/B 测试用）
+    depth_noise: false          # true -> 复现训练深度噪声（σ=0.0025+0.01d + 尺度抖动）
+    depth_delay_frames: 0       # 深度延迟（单位=相机帧）。训练 C2 为 2~3；A/B 时可试 2
+    # ---- 速度指令（对照训练代码 unified_velocity_command / _play_position_command）----
+    # stick   : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
+    # D50 vault 诊断：constant + body (vx, vy=0) + A_YAW=0.8；
+    # 不像 world_x 那样做 world→body 旋转，也不在 pass_x 后归零（尚无 post-vault 随机 loco）。
+    # 起点用 init_pose_llp_switch{2p5,3p0,4p0}.yaml；box_near_x 只用于 A_YAW 门控。
+    command_mode: constant_body
+    world_x_vx: 1.0
+    yaw_k: 0.8
+    yaw_wz_clamp: 0.5
+    yaw_d_gate: 1.5
+    yaw_band: 0.3
+    box_near_x: 8.017
+    pass_x: 8.917
+    # 姿态保护阈值(rad)：训练/评测口径为 倾角>1.2rad 且 骨盆<0.45m，翻越峰值~86°(1.5rad)
+    # 但当时高度 0.8m 不算摔。部署侧无高度源，故用纯倾角阈值并留裕量：
+    bad_orientation_limit: 1.2  # D50 训练/评测口径；超限回 Passive
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

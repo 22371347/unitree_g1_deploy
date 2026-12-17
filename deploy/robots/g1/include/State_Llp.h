@@ -43,8 +43,9 @@ public:
     // 指令模式 / 深度延迟（对照训练代码）
     struct RuntimeCfg
     {
-        bool  world_x = false;          // false: stick（摇杆）；true: world +X（训练等价）
-        float world_x_vx = 1.0f;        // world_x 世界速度（训练回放 1.0）
+        bool  world_x = false;          // false: stick（摇杆）；true: world +X（C2 口径）
+        bool  constant_body = false;    // true: D50 的 vault 口径（constant + body + A_YAW）；不按 pass_x 归零
+        float world_x_vx = 1.0f;        // world_x/constant_body 的前向速度（训练回放 1.0）
         float yaw_k = 0.8f;             // 航向纠偏 P（训练 A_YAW_K，0=关）
         float yaw_clamp = 0.5f;         // wz 限幅
         float yaw_d_gate = 1.5f;        // 距障碍近边 > d_gate 时全增益

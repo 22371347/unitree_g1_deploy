@@ -1,0 +1,11 @@
+# D50 switch-route initial pose: robot starts 2.5 m before the training box.
+# Box near edge = 8.017 m (llp_train), so pelvis x = 5.517; y=-0.118 aligned to box.
+# joints = D50 policy default_joint_pos at standing pelvis height 0.7585 m.
+root_pos: [5.517, -0.118, 0.7585]
+joints: [
+  -0.312, 0, 0, 0.669, -0.363, 0,
+  -0.312, 0, 0, 0.669, -0.363, 0,
+  0, 0, 0, 0.2, 0.2, 0,
+  0.6, 0, 0, 0, 0.2, -0.2,
+  0, 0.6, 0, 0, 0
+]

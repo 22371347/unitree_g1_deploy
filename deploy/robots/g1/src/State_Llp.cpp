@@ -44,6 +44,7 @@ std::atomic<double> g_policy_hz{0.0};
 
 // ---- 指令模式 / 延迟（对照训练代码）----
 bool  g_cmd_world_x = false;
+bool  g_cmd_constant_body = false;
 float g_cmd_vx = 1.0f;
 float g_cmd_yaw_k = 0.8f;
 float g_cmd_yaw_clamp = 0.5f;
@@ -188,6 +189,7 @@ void State_Llp::ConfigureDepth(const std::string& shm_name,
 void State_Llp::Configure(const RuntimeCfg& cfg)
 {
     g_cmd_world_x = cfg.world_x;
+    g_cmd_constant_body = cfg.constant_body;
     g_cmd_vx = cfg.world_x_vx;
     g_cmd_yaw_k = cfg.yaw_k;
     g_cmd_yaw_clamp = cfg.yaw_clamp;
@@ -224,6 +226,30 @@ REGISTER_OBSERVATION(llp_velocity_command)
     }
 
     auto& d = env->robot->data;
+
+    // D50 vault 口径：constant + body + A_YAW（没有 world_x 的 world→body 旋转，
+    // 也没有 pass_x 后归零；用于与 D50 trueclean 的 switch 越障命令对照）。
+    if (g_cmd_constant_body) {
+        const Eigen::Quaternionf& q = d.root_quat_w;
+        const float yaw = std::atan2(2.0f * (q.w() * q.z() + q.x() * q.y()),
+                                     1.0f - 2.0f * (q.y() * q.y() + q.z() * q.z()));
+        const float vx = g_cmd_vx;
+        float wz = 0.0f;
+        float robot_x = 0.0f;
+        const bool have_odom = ReadOdomX(robot_x);
+        if (vx > 0.0f && g_cmd_yaw_k > 0.0f) {
+            wz = std::clamp(-g_cmd_yaw_k * yaw, -g_cmd_yaw_clamp, g_cmd_yaw_clamp);
+            float ramp = 1.0f;
+            if (have_odom && std::isfinite(g_cmd_box_near_x)) {
+                const float dist = g_cmd_box_near_x - robot_x;
+                ramp = std::clamp((dist - g_cmd_yaw_d_gate)
+                                  / std::max(g_cmd_yaw_band, 1e-6f), 0.0f, 1.0f);
+            }
+            wz *= ramp;
+        }
+        return std::vector<float>{vx, 0.0f, wz};
+    }
+
     if (!g_cmd_world_x) {
         float ly = 0.0f, lx = 0.0f, rx = 0.0f;
         if (d.joystick) {
@@ -387,6 +413,7 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
         const std::string mode = cfg["command_mode"]
             ? cfg["command_mode"].as<std::string>() : "stick";
         rc.world_x = (mode == "world_x");
+        rc.constant_body = (mode == "constant_body");
         if (cfg["world_x_vx"]) rc.world_x_vx = cfg["world_x_vx"].as<float>();
         if (cfg["yaw_k"]) rc.yaw_k = cfg["yaw_k"].as<float>();
         if (cfg["yaw_wz_clamp"]) rc.yaw_clamp = cfg["yaw_wz_clamp"].as<float>();
@@ -399,9 +426,10 @@ State_Llp::State_Llp(int state_mode, std::string state_string)
         if (cfg["depth_delay_frames"])
             rc.depth_delay_frames = cfg["depth_delay_frames"].as<int>();
         Configure(rc);
-        use_world_x = rc.world_x;
+        use_world_x = rc.world_x || rc.constant_body;
         spdlog::info("[State_Llp] command_mode={} vx={} yaw_k={} box_near_x={} pass_x={} delay_frames={}",
-                     rc.world_x ? "world_x" : "stick", rc.world_x_vx, rc.yaw_k,
+                     rc.constant_body ? "constant_body" : (rc.world_x ? "world_x" : "stick"),
+                     rc.world_x_vx, rc.yaw_k,
                      std::isfinite(rc.box_near_x) ? rc.box_near_x : -999.f,
                      std::isfinite(rc.pass_x) ? rc.pass_x : -999.f,
                      rc.depth_delay_frames);

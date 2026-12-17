@@ -440,11 +440,12 @@ cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_llp.yaml
 
 > **D50 策略（当前 `policy.onnx`）的评测口径特别注意**：D50 训练/评测用
 > `UNIFIED_VAULT_CMD_MODE=constant` + `FRAME=body` + `A_YAW=0.8` + `switch_dist 2.5/4.0`
-> （机器人从训练箱前 2.5/4.0 m 的默认站姿出生，越障后切回 loco）。当前 `config_llp.yaml`
-> 的 `world_x` / `pass_x` 是 **C2 旧口径**，且没有越障后切回 loco 的 route switch；所以
-> **不能用当前 g1_deploy 的 `config_llp.yaml` 复现 D50 的 81.5/73.4**。要复现需先增加
-> D50 的 constant/body+A_YAW+switch/post-vault 命令；`config_llp_loco.yaml` 的 stick 也只
-> 是 C2/手动 loco，不是 D50 的 constant/body+switch。详见报告 §11。
+> （机器人从训练箱前 2.5/4.0 m 的默认站姿出生，越障后切回 loco）。`config_llp.yaml`
+> 的 `world_x` / `pass_x` 是 **C2 旧口径**，不能用它复现 D50 的 81.5/73.4。
+> 已新增诊断预设 `config_d50_vault.yaml`（constant/body+A_YAW；尚无 post-vault 随机 loco）
+> 和 `simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml`；但 2026-12-17 A/B 实测显示，
+> **仅把命令换成 D50 constant/body 仍不够**，C++ 仍会倒（2.5/3/4 m 均倒）；D50 对显式 PD/
+> 起始距离/plant 极敏感。详见报告 §11.7；`config_llp_loco.yaml` 的 stick 也只是 C2/手动 loco。
 >
 > **`-o llp` 与 `-o llp_train` 不是一回事**：`-o llp` 是默认近边 3.0 m 的通用箱；
 > `-o llp_train` 才是训练一致的摆放（近边 8.017 m、箱长 10 m）。`config_llp.yaml` 的
