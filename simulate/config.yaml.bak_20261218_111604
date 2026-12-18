@@ -1,0 +1,70 @@
+robot: "g1"
+robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1.xml"
+#robot: "g1_23dof"
+#robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_23dof.xml"
+#robot: "h1_2"
+#robot_scene: "src/assets/robots/unitree_h1_2/xmls/scene_h1_2.xml"
+#robot: "go2"
+#robot_scene: "src/assets/robots/unitree_go2/xmls/scene_go2.xml"
+#robot: "a2"
+#robot_scene: "src/assets/robots/unitree_a2/xmls/scene_a2.xml"
+
+domain_id: 0  # Domain id
+interface: "lo" # Interface
+
+use_joystick: 0 # Simulate Unitree WirelessController using a gamepad
+joystick_type: "xbox" # support "xbox" and "switch" gamepad layout
+joystick_device: "/dev/input/js0" # Device path
+joystick_bits: 16 # Some game controllers may only have 8-bit accuracy
+
+print_scene_information: 1 # Print link, joint and sensors information of robot
+
+enable_elastic_band: 0 # Virtual spring band, used for lifting h1
+
+# ---- 障碍物（启动时二选一；命令行可覆盖）----
+#   llp  : 0.4(厚x) × 5(长y) × 0.355(高z，露出地面) m 长方体，近侧边距原点
+#          obstacle_dist
+#          训练场景里是 0.6 m 高的箱体、箱心 z=0.055（下埋 0.245 m），露出地
+#          面 0.355 m；与“0.355 m 高、底面贴地”几何完全等价
+#   llp_train : 与训练完全一致的摆放（size 0.4×10×0.6，箱心 z=0.055 => 顶面
+#          0.355 m；中心 y=-0.118；近侧边距原点 8.017 m；对应训练机器人起点
+#          x=-6.517/y=0.618 与 obstacle_pos=(1.7,0.5,0.055)）
+#   php  : PHP 越障箱（单块长方体，php_obstacle_box.xml）：默认
+#          0.704(厚x) × 1.482(横向长y) × 0.586(高z) m，近侧边距原点 obstacle_dist
+#          （原 79-box 实验室实测地形保留在 php_field_terrain.xml，回退时改
+#           scene_g1.xml 的 include 即可）
+#   none : 纯平地
+# 命令行示例：./unitree_mujoco -o php
+#             ./unitree_mujoco -o php --obstacle-dist 2.5 --php-box-height 0.5
+#             ./unitree_mujoco -o llp_train
+#             ./unitree_mujoco -o llp --obstacle-dist 4.0
+#             ./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length
+#                              5 --obstacle-height 0.355 --obstacle-y 0 --obstacle-z -1
+obstacle: "llp"
+obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米（llp/php 共用）
+obstacle_thick: 0.4     # LLP 箱厚度 (x)
+obstacle_length: 5.0    # LLP 箱长度 (y)
+obstacle_height: 0.355  # LLP 箱露出地面的有效高度 (z)
+obstacle_y: 0.0         # LLP 箱中心 y（左为正），米
+obstacle_z: -1.0        # LLP 箱中心 z；<0 = 底面贴地（等价于 0.5*height）
+
+# PHP 越障箱（-o php；单块长方体 php_vault_box）
+php_box_thick: 0.704    # 沿前进方向宽 (x)
+php_box_length: 1.482   # 横向长 (y)
+php_box_height: 0.586   # 高 (z)
+php_box_y: 0.0          # 箱中心 y，米
+php_box_z: -1.0         # 箱中心 z；<0 = 底面贴地
+
+# zx 越障箱（-o zx；治骁 depth_ppo_30000 训练口径）
+#   README §7：横向宽约 1.044 m、沿行进方向厚约 0.713 m、顶面距地 0.586 m；
+#   起点建议骨盆距前侧约 1.99 m、正对箱体，指令 [1,0,0]
+zx_box_dist: 1.99       # 近侧边距原点 (x)
+zx_box_thick: 0.713     # 沿行进方向厚 (x)
+zx_box_length: 1.044    # 横向宽 (y)
+zx_box_height: 0.586    # 露出地面高 (z)
+zx_box_y: 0.0           # 箱中心 y，米
+zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
+
+# 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
+# all | llp | php | g1depth | zx，可逗号分隔；默认只渲染 LLP（当前 loco 测试）
+depth_stream: "llp"
