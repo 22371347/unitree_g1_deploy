@@ -106,7 +106,15 @@ public:
     {
         ensure_plant_mode();
         if (!plant_mode_) return;
-        const uint32_t desired = (state_name == "Passive" || state_name == "FixStand") ? 0u : 1u;
+        uint32_t desired = (state_name == "Passive" || state_name == "FixStand") ? 0u : 1u;
+        const auto state_cfg = param::config["FSM"][state_name];
+        if (state_cfg && state_cfg["plant_mode"]) {
+            const std::string plant = state_cfg["plant_mode"].as<std::string>();
+            if (plant == "real") desired = 0u;
+            else if (plant == "training") desired = 1u;
+            else if (plant == "scene") desired = 2u;
+            else spdlog::warn("FSM: unknown plant_mode '{}' for state '{}'", plant, state_name);
+        }
         const uint32_t seq = plant_mode_->seq.load(std::memory_order_relaxed) + 1;
         plant_mode_->mode.store(desired, std::memory_order_relaxed);
         plant_mode_->seq.store(seq, std::memory_order_release);

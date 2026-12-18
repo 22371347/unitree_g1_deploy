@@ -58,6 +58,12 @@ inline struct SimulationConfig
     double zx_box_y = 0.0;           // box centre y (m)
     double zx_box_z = -1.0;          // box centre z (m); <0 = bottom on ground
 
+    // ---- zx depth training-parity options ----
+    // The zx stream is rendered through the training depth proxy (848x480
+    // source intrinsics -> 48x32) and published after this latency, matching
+    // the teammate's config_climb_depth_ppo_30000 (30 Hz, 20 ms).
+    double zx_depth_delay_ms = 20.0;
+
     // ---- diagnostics for the sim2real loco investigation ----
     // Initial pose YAML: root_pos [x,y,z], joints [29 values in model joint order].
     std::string init_pose_file;
@@ -114,6 +120,7 @@ inline struct SimulationConfig
             if (cfg["zx_box_height"]) zx_box_height = cfg["zx_box_height"].as<double>();
             if (cfg["zx_box_y"]) zx_box_y = cfg["zx_box_y"].as<double>();
             if (cfg["zx_box_z"]) zx_box_z = cfg["zx_box_z"].as<double>();
+            if (cfg["zx_depth_delay_ms"]) zx_depth_delay_ms = cfg["zx_depth_delay_ms"].as<double>();
             if (cfg["depth_stream"]) depth_stream = cfg["depth_stream"].as<std::string>();
         }
         catch(const std::exception& e)
@@ -155,6 +162,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("zx-box-height", po::value<double>(&config.zx_box_height), "zx box size z (m); default 0.586")
         ("zx-box-y", po::value<double>(&config.zx_box_y), "zx box centre y (m)")
         ("zx-box-z", po::value<double>(&config.zx_box_z), "zx box centre z (m), <0 = bottom on ground")
+        ("zx-depth-delay-ms", po::value<double>(&config.zx_depth_delay_ms), "zx depth publish delay (ms); default 20 = training Play delay, 0 = no extra delay")
         ("init-pose", po::value<std::string>(&config.init_pose_file), "initial pose YAML (root_pos + 29 joint values)")
         ("trace", po::value<std::string>(&config.trace_file), "write robot state CSV trace to this path")
         ("trace-hz", po::value<double>(&config.trace_hz), "trace sampling rate (Hz); --trace-hz 50")

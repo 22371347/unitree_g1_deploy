@@ -82,6 +82,11 @@ void ConfigureStreams(const std::string& spec);
 
 bool PrepareContext();
 
+// Configure the extra simulated latency (seconds) applied to the zx depth
+// stream before a captured frame becomes visible in its shm block.  0.02
+// matches the training Play delay used by config_climb_depth_ppo_30000.
+void SetZxDepthDelay(double seconds);
+
 // Resolve the camera element, bind the offscreen context to the calling
 // (physics) thread, build the mjrContext / mjvScene and create the shm block.
 // Must be called once after the model is loaded, from the thread that will call

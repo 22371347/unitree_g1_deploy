@@ -9,6 +9,8 @@
 #include <unitree/idl/hg/BmsState_.hpp>
 #include <unitree/idl/hg/IMUState_.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 
 #include "param.h"
@@ -185,9 +187,25 @@ public:
         bool any_active = false;
         for (int i(0); i < num_motor_; i++) {
             auto& m = lowcmd->msg_.motor_cmd()[i];
-            mj_data_->ctrl[i] = m.tau() +
-                                m.kp() * (m.q() - mj_data_->sensordata[i]) +
-                                m.kd() * (m.dq() - mj_data_->sensordata[i + num_motor_]);
+            double torque = m.tau() +
+                            m.kp() * (m.q() - mj_data_->sensordata[i]) +
+                            m.kd() * (m.dq() - mj_data_->sensordata[i + num_motor_]);
+            // Team-mate climb bridge: clamp to the actuator effort limit and
+            // apply a unilateral speed guard.  Only enabled for the scene/zx
+            // plant profile (mode 2) so the other policies keep their existing
+            // actuator behaviour.
+            if (g_velocity_guard.load(std::memory_order_relaxed) && num_motor_ == 29) {
+                static constexpr double kVelocityLimit[29] = {
+                    32, 20, 32, 20, 37, 37, 32, 20, 32, 20, 37, 37, 32, 37, 37,
+                    37, 37, 37, 37, 37, 22, 22, 37, 37, 37, 37, 37, 22, 22};
+                const double lo = mj_model_->actuator_ctrlrange[2 * i];
+                const double hi = mj_model_->actuator_ctrlrange[2 * i + 1];
+                const double effort = std::max(std::abs(lo), std::abs(hi));
+                torque = std::clamp(torque, -effort, effort);
+                const double vel = mj_data_->sensordata[i + num_motor_];
+                if (std::abs(vel) >= kVelocityLimit[i] && torque * vel > 0.0) torque = 0.0;
+            }
+            mj_data_->ctrl[i] = torque;
             if (m.kp() > 1e-6) any_active = true;
         }
         if (any_active) {

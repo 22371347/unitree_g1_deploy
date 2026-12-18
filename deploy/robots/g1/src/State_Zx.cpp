@@ -360,6 +360,20 @@ void State_Zx::enter()
 
     env->robot->update();
     env->reset();
+    // Seed the processed action and the LowCmd q targets with the policy default
+    // pose BEFORE the gains become active.  Otherwise the first LowCmd the
+    // simulator sees has kp>0 but q=0, which kicks the robot toward straight
+    // legs while the policy waits for its first 20 ms sim tick (the same race
+    // State_Llp guards against).
+    {
+        std::vector<float> zero_action(env->robot->data.joint_ids_map.size(), 0.0f);
+        env->action_manager->process_action(zero_action);
+        const auto& map = env->robot->data.joint_ids_map;
+        for (size_t i = 0; i < map.size(); ++i) {
+            lowcmd->msg_.motor_cmd()[static_cast<int>(map[i])].q() =
+                env->robot->data.default_joint_pos[i];
+        }
+    }
 
     // 启动前自检：观测维度必须是 160
     {
@@ -384,11 +398,32 @@ void State_Zx::enter()
         const std::chrono::duration<double> desiredDuration(env->step_dt);
         const auto dt = std::chrono::duration_cast<clock::duration>(desiredDuration);
         auto next = clock::now() + dt;
+        const uint32_t step_ms = static_cast<uint32_t>(
+            std::lround(env->step_dt * 1000.0));
+        auto read_sim_tick = [&]() -> uint32_t {
+            std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
+            return FSMState::lowstate->msg_.tick();
+        };
+        uint32_t next_tick = 0;
+        if (sim2real::diag.sim_time_sync) {
+            const uint32_t now_tick = read_sim_tick();
+            next_tick = (now_tick / step_ms + 1) * step_ms;
+        }
 
         auto last_t0 = clock::now();
         double hz_acc = 0.0;
         int hz_n = 0;
         while (policy_thread_running) {
+            if (sim2real::diag.sim_time_sync) {
+                uint32_t now_tick = 0;
+                while (policy_thread_running) {
+                    now_tick = read_sim_tick();
+                    if (now_tick >= next_tick) break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                if (!policy_thread_running) break;
+                if (now_tick >= next_tick + step_ms) next_tick = now_tick;
+            }
             auto t0 = clock::now();
             try {
                 env->step();
@@ -403,11 +438,15 @@ void State_Zx::enter()
                 hz_acc += 1.0 / inst;
                 if (++hz_n >= 50) { g_policy_hz.store(hz_acc / hz_n); hz_acc = 0.0; hz_n = 0; }
             }
-            // 固定节拍：落后就丢弃错过的节拍，不补跑
-            auto now = clock::now();
-            if (next < now) next = now;
-            std::this_thread::sleep_until(next);
-            next += dt;
+            if (sim2real::diag.sim_time_sync) {
+                next_tick += step_ms;
+            } else {
+                // 固定节拍：落后就丢弃错过的节拍，不补跑
+                auto now = clock::now();
+                if (next < now) next = now;
+                std::this_thread::sleep_until(next);
+                next += dt;
+            }
         }
     });
 }

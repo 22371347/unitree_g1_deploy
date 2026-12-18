@@ -1,10 +1,14 @@
 #include "depth_camera.h"
 
 #include <algorithm>
+#include <array>
+#include <deque>
 #include <sstream>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <utility>
 #include <vector>
 
 #include <GLFW/glfw3.h>
@@ -33,17 +37,21 @@ struct StreamCfg {
   // which discards such self-hits and sees the world behind.  GL renders the
   // closest surface instead, so hide the mount body's geoms to match.
   const char* hide_body;
+  // Use the training depth-proxy raycast (848x480 source intrinsics resampled
+  // to 48x32 with the half-pixel/floor/ties-to-even convention) instead of a
+  // direct GL render.  This is what the teammate's climb publisher does.
+  bool proxy_raycast;
 };
 
 const StreamCfg kStreams[] = {
     {kShmName,    kCameraName,    kWidth,    kHeight,
-     static_cast<float>(kFar),    kRenderHz,  nullptr},
+     static_cast<float>(kFar),    kRenderHz,  nullptr, false},
     {kLlpShmName, kLlpCameraName, kLlpWidth, kLlpHeight,
-     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link"},
+     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link", false},
     {kG1DepthShmName, kG1DepthCameraName, kG1DepthWidth, kG1DepthHeight,
-     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr},
+     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr, false},
     {kZxShmName, kZxCameraName, kZxWidth, kZxHeight,
-     static_cast<float>(kZxFar), kZxRenderHz, nullptr},
+     static_cast<float>(kZxFar), kZxRenderHz, nullptr, true},
 };
 constexpr int kNumStreams = static_cast<int>(sizeof(kStreams) / sizeof(kStreams[0]));
 
@@ -62,6 +70,14 @@ struct StreamState {
   std::vector<int>  hidden_groups;  // their original geom groups
   std::chrono::steady_clock::time_point last;
   bool              ready = false;
+
+  // ---- zx training-proxy raycast state (simulation-time driven) ----
+  std::deque<std::pair<double, std::vector<float>>> pending;
+  bool     proxy_initialized = false;
+  double   proxy_origin_sim = 0.0;
+  double   proxy_next_capture_sim = 0.0;
+  uint64_t proxy_index = 1;
+  double   proxy_last_sim_time = 0.0;
 };
 
 // ---------------------------------------------------------------------------
@@ -75,6 +91,10 @@ mjvScene   g_scn;
 mjvOption  g_opt;
 StreamState g_streams[kNumStreams];
 
+// Extra latency applied to zx depth frames before publishing (training Play
+// uses 20 ms; see config_climb_depth_ppo_30000).
+double g_zx_delay_s = 0.02;
+
 // Hyperbolic inverse-projection coefficients (mirrors mujoco.Renderer).
 float g_coef_c = 0.0f;
 float g_coef_d = 0.0f;
@@ -87,6 +107,86 @@ inline bool Due(std::chrono::steady_clock::time_point now,
       std::chrono::duration<double>(1.0 / hz));
   if (last.time_since_epoch().count() == 0) return true;   // first frame
   return (now - last) >= period;
+}
+
+// ---------------------------------------------------------------------------
+// zx training depth proxy (mirrors the teammate's climb camera geometry):
+//   848x480 source intrinsics -> 48x32 square-pixel proxy, focal 24.236943 px.
+//   Each output pixel selects a source pixel with half-pixel centering + floor,
+//   maps it into proxy pixel coordinates with float32 arithmetic and nearest
+//   (ties-to-even), then casts a ray from the scene camera.  The returned value
+//   is optical-axis Z (distance * cosine), exactly like training.
+// ---------------------------------------------------------------------------
+constexpr int    kZxSourceW = 848;
+constexpr int    kZxSourceH = 480;
+constexpr float  kZxFx = 446.80277311912806f;
+constexpr float  kZxFy = 432.97146126514167f;
+constexpr float  kZxCx = 423.5f;
+constexpr float  kZxCy = 239.5f;
+constexpr double kZxProxyFocal = 24.236942881462134;
+
+struct ProxyRay {
+  int x = 0, y = 0;
+  std::array<double, 3> direction{};
+  double optical_cosine = 1.0;
+  bool valid = true;
+};
+
+std::array<ProxyRay, kZxWidth * kZxHeight> g_zx_rays{};
+
+inline int NearestEven(float value) {
+  const int lower = static_cast<int>(std::floor(value));
+  const float fraction = value - lower;
+  if (fraction < 0.5f) return lower;
+  if (fraction > 0.5f) return lower + 1;
+  return lower % 2 == 0 ? lower : lower + 1;
+}
+
+void BuildZxProxyRays() {
+  const float f = static_cast<float>(kZxProxyFocal);
+  for (int y = 0; y < kZxHeight; ++y) {
+    for (int x = 0; x < kZxWidth; ++x) {
+      const float u = std::floor((x + 0.5f) * kZxSourceW / kZxWidth);
+      const float v = std::floor((y + 0.5f) * kZxSourceH / kZxHeight);
+      const float px = (u - kZxCx) / kZxFx * f + kZxWidth / 2.0f;
+      const float py = (v - kZxCy) / kZxFy * f + kZxHeight / 2.0f;
+      const float gx = 2.0f * (px + 0.5f) / kZxWidth - 1.0f;
+      const float gy = 2.0f * (py + 0.5f) / kZxHeight - 1.0f;
+      ProxyRay& ray = g_zx_rays[y * kZxWidth + x];
+      ray.x = NearestEven(((gx + 1.0f) * kZxWidth - 1.0f) / 2.0f);
+      ray.y = NearestEven(((gy + 1.0f) * kZxHeight - 1.0f) / 2.0f);
+      ray.valid = ray.x >= 0 && ray.x < kZxWidth && ray.y >= 0 && ray.y < kZxHeight;
+      const double rx = (ray.x - kZxWidth / 2.0) / kZxProxyFocal;
+      const double ry = -(ray.y - kZxHeight / 2.0) / kZxProxyFocal;
+      ray.optical_cosine = 1.0 / std::sqrt(rx * rx + ry * ry + 1.0);
+      ray.direction = {rx * ray.optical_cosine, ry * ray.optical_cosine, -ray.optical_cosine};
+    }
+  }
+}
+
+// Raycast one fixed camera through the training proxy grid.  Groups 1/2 are the
+// visible meshes and the scene (floor/box), matching the teammate's publisher;
+// collision-only group 3 is excluded so the depth sees the same surfaces.
+std::vector<float> CaptureZxProxy(const mjModel* m, const mjData* d, int cam_id,
+                                 int width, int height) {
+  std::vector<float> pixels(static_cast<size_t>(width) * height, 0.0f);
+  const mjtNum* position = d->cam_xpos + 3 * cam_id;
+  const mjtNum* rotation = d->cam_xmat + 9 * cam_id;
+  const mjtByte groups[6] = {0, 1, 1, 0, 0, 0};
+  for (int i = 0; i < width * height; ++i) {
+    const ProxyRay& ray = g_zx_rays[i];
+    if (!ray.valid) continue;  // grid_sample zero padding -> invalid
+    mjtNum direction[3];
+    for (int row = 0; row < 3; ++row) {
+      direction[row] = rotation[3 * row] * ray.direction[0] +
+                       rotation[3 * row + 1] * ray.direction[1] +
+                       rotation[3 * row + 2] * ray.direction[2];
+    }
+    int geom = -1;
+    const mjtNum distance = mj_ray(m, d, position, direction, groups, 1, -1, &geom);
+    pixels[i] = distance >= 0.0 ? static_cast<float>(distance * ray.optical_cosine) : 0.0f;
+  }
+  return pixels;
 }
 
 // Render one stream through its camera and publish to its shm block.
@@ -136,7 +236,59 @@ void PublishOne(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg) {
   }
 }
 
+// Simulation-time-driven zx publisher: capture at 30 Hz on absolute deadlines
+// and release each frame after the configured training Play delay (20 ms), so
+// the controller sees the same frame age as the teammate's UDP publisher.
+void PublishZxProxy(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg) {
+  if (s.proxy_initialized && d->time + 1e-9 < s.proxy_last_sim_time) {
+    s.proxy_initialized = false;
+    s.pending.clear();
+  }
+  if (!s.proxy_initialized) {
+    s.proxy_initialized = true;
+    s.proxy_origin_sim = d->time;
+    s.proxy_index = 1;
+    s.proxy_next_capture_sim = s.proxy_origin_sim + 1.0 / cfg.hz;
+    auto pixels = CaptureZxProxy(m, d, s.cam_id, cfg.width, cfg.height);
+    // One-time provenance check: how many proxy pixels hit [0.3, 3.0] m?
+    {
+      int valid = 0;
+      double sum = 0.0;
+      float zmin = 1e9f;
+      for (float z : pixels) {
+        if (std::isfinite(z) && z >= 0.3f && z <= 3.0f) {
+          ++valid; sum += z; zmin = std::min(zmin, z);
+        }
+      }
+      std::printf("[zx_proxy] first frame at sim t=%.3f: %d/%d pixels in [0.3,3.0] m, min=%.3f mean=%.3f (cam pos %.3f %.3f %.3f)\n",
+                  d->time, valid, cfg.width * cfg.height, zmin,
+                  valid ? sum / valid : 0.0,
+                  d->cam_xpos[3 * s.cam_id], d->cam_xpos[3 * s.cam_id + 1],
+                  d->cam_xpos[3 * s.cam_id + 2]);
+      std::fflush(stdout);
+    }
+    std::memcpy(s.shm.data(), pixels.data(), pixels.size() * sizeof(float));
+  } else if (d->time + 1e-9 >= s.proxy_next_capture_sim) {
+    auto pixels = CaptureZxProxy(m, d, s.cam_id, cfg.width, cfg.height);
+    s.pending.emplace_back(d->time + g_zx_delay_s, std::move(pixels));
+    ++s.proxy_index;
+    s.proxy_next_capture_sim = s.proxy_origin_sim + s.proxy_index / cfg.hz;
+    while (s.proxy_next_capture_sim <= d->time + 1e-9) {
+      ++s.proxy_index;
+      s.proxy_next_capture_sim = s.proxy_origin_sim + s.proxy_index / cfg.hz;
+    }
+  }
+  while (!s.pending.empty() && s.pending.front().first <= d->time + 1e-9) {
+    const auto& pixels = s.pending.front().second;
+    std::memcpy(s.shm.data(), pixels.data(), pixels.size() * sizeof(float));
+    s.pending.pop_front();
+  }
+  s.proxy_last_sim_time = d->time;
+}
+
 }  // namespace
+
+void SetZxDepthDelay(double seconds) { g_zx_delay_s = seconds; }
 
 void ConfigureStreams(const std::string& spec) {
   if (spec.empty() || spec == "all") {
@@ -202,6 +354,7 @@ bool PrepareContext() {
 // Init: bind the offscreen context to the physics thread and build the renderer
 // ---------------------------------------------------------------------------
 void Init(mjModel* m) {
+  BuildZxProxyRays();
   // The shared-memory blocks are created unconditionally so the policy side can
   // attach (and see a constant far plane) even if rendering is unavailable.
   for (int i = 0; i < kNumStreams; ++i) {
@@ -318,6 +471,7 @@ void MaybeUpdate(mjModel* m, mjData* d) {
     auto& s = g_streams[i];
     const auto& cfg = kStreams[i];
     if (!s.ready) continue;
+    if (cfg.proxy_raycast) { PublishZxProxy(m, d, s, cfg); continue; }
     if (!Due(now, s.last, cfg.hz)) continue;
     s.last = now;
     PublishOne(m, d, s, cfg);

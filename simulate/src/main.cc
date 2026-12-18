@@ -57,26 +57,32 @@ static plant_mode::Shared* g_plant_mode = nullptr;
 static void ApplyPlantMode(mjModel* m, int mode)
 {
   if (!m) return;
+  // mode 0: original/real plant (Passive/FixStand)
+  // mode 1: training plant (LLP/C2/D50): 5 ms implicitfast + elliptic/impratio10
+  // mode 2: scene plant (zx/climb training scene): keep the scene's solver
+  //         options (pyramidal, impratio 1) and use the 1 kHz explicit-PD bridge.
   if (mode == 1) {
     m->opt.timestep = 0.005;
     m->opt.integrator = 3;   // implicitfast
     m->opt.cone = 1;         // elliptic
     m->opt.impratio = 10.0;
-  } else {
+  } else if (mode == 0) {
     m->opt.timestep = 0.002;
     m->opt.integrator = 0;   // Euler
     m->opt.cone = 0;         // pyramidal
     m->opt.impratio = 1.0;
   }
-  m->opt.solver = 2;         // Newton (same in both profiles)
+  m->opt.solver = 2;         // Newton (same in all profiles)
   m->opt.iterations = 100;
 
-  const double lim = (mode == 1) ? 50.0 : 25.0;
-  for (const char* name : {"right_ankle_pitch", "right_ankle_roll", "waist_roll", "waist_pitch"}) {
-    const int ai = mj_name2id(m, mjOBJ_ACTUATOR, name);
-    if (ai >= 0) {
-      m->actuator_ctrlrange[2 * ai] = -lim;
-      m->actuator_ctrlrange[2 * ai + 1] = lim;
+  if (mode != 2) {
+    const double lim = (mode == 1) ? 50.0 : 25.0;
+    for (const char* name : {"right_ankle_pitch", "right_ankle_roll", "waist_roll", "waist_pitch"}) {
+      const int ai = mj_name2id(m, mjOBJ_ACTUATOR, name);
+      if (ai >= 0) {
+        m->actuator_ctrlrange[2 * ai] = -lim;
+        m->actuator_ctrlrange[2 * ai + 1] = lim;
+      }
     }
   }
 
@@ -87,6 +93,7 @@ static void ApplyPlantMode(mjModel* m, int mode)
     use_sync = param::config.force_sync && !param::config.force_async;
   }
   g_use_sync_pd.store(use_sync);
+  g_velocity_guard.store(mode == 2);
 }
 
 extern "C"
@@ -966,6 +973,7 @@ int main(int argc, char **argv)
   // (GLFW is initialised by the adapter above) before the physics thread starts;
   // the physics thread takes ownership of it in depth_camera::Init().
   depth_camera::ConfigureStreams(param::config.depth_stream);
+  depth_camera::SetZxDepthDelay(param::config.zx_depth_delay_ms * 1e-3);
   depth_camera::PrepareContext();
 
   std::thread unitree_thread(UnitreeSdk2BridgeThread, nullptr);
