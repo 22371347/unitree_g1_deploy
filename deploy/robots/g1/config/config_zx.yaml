@@ -50,7 +50,8 @@
 #    obstacle 改为 none、depth_stream 改为 zx（默认是 LLP 基线），然后：
 #    cd simulate/build && ./unitree_mujoco --headless \
 #        --init-pose ../init_pose_llp.yaml --depth-stream zx
-#    已不再提供 -o 障碍物命令行选择。
+#    也可加 -o none（专用 Zx 场景无 llp/php geom，任何 -o 都不会叠加旧箱体）；
+#    只有 scene_g1_rev1 + `-o zx` 才会叠加运行期 Zx 箱体。
 #    cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_zx.yaml \
 #        --start-state Zx --sim-time-sync
 #
