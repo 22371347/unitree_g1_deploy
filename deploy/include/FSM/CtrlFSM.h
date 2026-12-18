@@ -118,6 +118,7 @@ public:
             if (plant == "real") desired = 0u;
             else if (plant == "training") desired = 1u;
             else if (plant == "scene") desired = 2u;
+            else if (plant == "zx") desired = 3u;
             else spdlog::warn("FSM: unknown plant_mode '{}' for state '{}'", plant, state_name);
         }
         const uint32_t seq = plant_mode_->seq.load(std::memory_order_relaxed) + 1;
