@@ -236,20 +236,19 @@ public:
         // is held (the hold-until-policy check depends on it).  In sync-policy
         // mode the physics thread overwrites ctrl just before mj_step; the bridge
         // call here is only the active/hold signal plus a harmless refresh.
-        if (g_use_sync_pd.load(std::memory_order_relaxed)) {
+        {
+            // Both PD modes must serialize against mj_step/mj_forward: even the
+            // async 1 kHz bridge writes d->ctrl and reads sensordata while the
+            // physics thread may be stepping.  The teammate's climb bridge holds
+            // its physics mutex for the whole callback for this reason.
             std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
-            ApplyLowCmd();
-        } else {
-            // Real-state (async) mode: base behaviour — the 1 kHz bridge applies
-            // PD without the physics mutex.
             ApplyLowCmd();
         }
 
         // lowstate
         if(lowstate->trylock()) {
             {
-                std::unique_lock<std::mutex> lock_mj(g_mj_mutex, std::defer_lock);
-                if (g_use_sync_pd.load(std::memory_order_relaxed)) lock_mj.lock();
+                std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
                 for(int i(0); i<num_motor_; i++) {
                     lowstate->msg_.motor_state()[i].q() = mj_data_->sensordata[i];
                     lowstate->msg_.motor_state()[i].dq() = mj_data_->sensordata[i + num_motor_];
@@ -296,8 +295,7 @@ public:
         // highstate
         if(highstate->trylock()) {
             {
-                std::unique_lock<std::mutex> lock_mj(g_mj_mutex, std::defer_lock);
-                if (g_use_sync_pd.load(std::memory_order_relaxed)) lock_mj.lock();
+                std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
                 if(frame_pos_adr_ >= 0) {
                     highstate->msg_.position()[0] = mj_data_->sensordata[frame_pos_adr_ + 0];
                     highstate->msg_.position()[1] = mj_data_->sensordata[frame_pos_adr_ + 1];

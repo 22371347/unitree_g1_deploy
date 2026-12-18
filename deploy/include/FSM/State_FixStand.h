@@ -31,10 +31,19 @@ public:
         }
 
 
-        // set initial position
-        std::vector<float> q0;
-        for(int i(0); i < kp.size(); ++i) {
-            q0.push_back(lowcmd->msg_.motor_cmd()[i].q());
+        // Seed the interpolation start from the actual robot state and write it
+        // into LowCmd immediately.  Reading LowCmd's q is not reliable if the
+        // previous state has not run yet (the message may still be q=0 while
+        // kp becomes active, which kicks the robot toward straight legs).
+        std::vector<float> q0(kp.size());
+        {
+            std::lock_guard<std::mutex> lock(lowstate->mutex_);
+            for(int i(0); i < static_cast<int>(kp.size()); ++i) {
+                q0[i] = lowstate->msg_.motor_state()[i].q();
+            }
+        }
+        for(int i(0); i < static_cast<int>(kp.size()); ++i) {
+            lowcmd->msg_.motor_cmd()[i].q() = q0[i];
         }
         qs_[0] = q0;
         t0_ = (double)unitree::common::GetCurrentTimeMillisecond() * 1e-3;
