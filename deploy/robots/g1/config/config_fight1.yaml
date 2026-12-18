@@ -124,6 +124,7 @@ FSM:
   # 手柄 RB + A 从 FixStand / Velocity 切入；进入后先站立（motion 末帧），
   # 按 RB+A 或键盘 r 触发从头播放动作，播完回到末帧站立保持
   Fight1:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

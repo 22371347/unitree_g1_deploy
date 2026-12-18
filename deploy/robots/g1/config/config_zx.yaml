@@ -38,14 +38,15 @@
 #            impratio1 + 1 kHz 显式 PD（与组员桥一致，含速度上限保护）
 #            Velocity 也设 plant_mode: scene（与组员 Velocity 一致）。A/B 证明：
 #            5 ms sync PD 对组员 Velocity 是主要抖动源；组员 Velocity/Zx/Recovery 显式
-#            scene（5ms pyra + 1kHz async）。我们自己的 Llp/Php/G1Depth/custom 默认
-#            training（5ms elliptic/impratio10 + 5ms sync explicit PD；helper/training 口径）。
+#            scene（5ms pyra + 1kHz async）。我们自己的 Llp/Php/G1Depth/custom 在各自 config
+#            中**显式** plant_mode: training（5ms elliptic/impratio10 + 5ms sync explicit PD；
+#            helper/training 口径）。CtrlFSM 默认已恢复为 scene；默认 ./unitree_mujoco 走本配置。
 #            PD 频率按策略：mode2 组员 async，mode1 自有 sync；--sync-pd/--async-pd 仅 A/B。
 #
-#    cd simulate/build && ./unitree_mujoco \
-#        -s src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml \
-#        -o none --headless --init-pose ../init_pose_llp.yaml --depth-stream zx
-#    ⚠️ 2026-12-18 默认 simulate/config.yaml 已回退为 LLp 场景；zx 必须显式 -s 上述场景。
+#    cd simulate/build && ./unitree_mujoco -o none --headless \
+#        --init-pose ../init_pose_llp.yaml --depth-stream zx
+#    默认 simulate/config.yaml 已恢复为 zx 场景（scene_climb_v2_zx/obstacle none/depth zx），
+#    所以默认 ./unitree_mujoco 选项即可跑 zx；LLP/D50/D51 请显式覆盖场景并选 training。
 #    cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_zx.yaml \
 #        --start-state Zx --sim-time-sync
 #

@@ -160,6 +160,7 @@ FSM:
   # ---- LLP 深度学生策略（type: Llp -> State_Llp）----
   # 键盘 d 或 手柄 R1 + Y 切入；进入后方向键/摇杆给速度指令
   Llp:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

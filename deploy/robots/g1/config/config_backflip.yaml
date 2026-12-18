@@ -114,6 +114,7 @@ FSM:
   # 手柄 RB + A 从 Velocity / FixStand 切入；进入后稳定在末帧，按 r（或再次 RB+down）从头播放；
   # 播完自动回 end_state（Velocity）
   Backflip:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

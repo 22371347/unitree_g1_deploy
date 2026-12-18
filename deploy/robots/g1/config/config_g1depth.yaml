@@ -106,6 +106,7 @@ FSM:
 
   # ---- G1 Vault 深度策略（type: G1Depth -> State_G1Depth）----
   G1Depth:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

@@ -115,6 +115,7 @@ FSM:
   # ---- AMP 运行策略（type: RLBase，速度指令驱动 + 4帧历史）----
   # 手柄 RB + X 从 Velocity / FixStand 切入，速度用左摇杆 + 右摇杆 yaw 控制
   AMP:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

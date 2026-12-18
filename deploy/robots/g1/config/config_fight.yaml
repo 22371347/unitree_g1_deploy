@@ -119,6 +119,7 @@ FSM:
   # 手柄 RB + A 从 Velocity 切入；指令速度带 max_acceleration 限速（见 deploy.yaml）
   # 摔倒自动触发 Recovery（fall_detection：倾角>50° 或高度<0.35m 持续 100ms）
   Fight:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

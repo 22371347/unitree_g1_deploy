@@ -102,15 +102,16 @@ public:
     }
 
     // 0 = original/real plant (Passive/FixStand)
-    // 1 = training plant (default for our policy states: 5 ms implicitfast +
-    //     elliptic/impratio10 + 1 kHz async PD)
-    // 2 = team/scene plant (explicit on Velocity/Zx/Recovery: 5 ms implicitfast +
-    //     pyramidal/impratio1 + 1 kHz async PD, with the team velocity guard)
+    // 1 = training plant (our LLP/Php/G1Depth/custom states set this explicitly:
+    //     5 ms implicitfast + elliptic/impratio10 + 5 ms sync PD)
+    // 2 = scene plant (default for policy states; Velocity/Zx/Recovery and the
+    //     default ./unitree_mujoco path: 5 ms implicitfast + pyramidal/impratio1 +
+    //     1 kHz async PD, with the team velocity guard)
     void set_plant_mode_for_state(const std::string& state_name)
     {
         ensure_plant_mode();
         if (!plant_mode_) return;
-        uint32_t desired = (state_name == "Passive" || state_name == "FixStand") ? 0u : 1u;
+        uint32_t desired = (state_name == "Passive" || state_name == "FixStand") ? 0u : 2u;
         const auto state_cfg = param::config["FSM"][state_name];
         if (state_cfg && state_cfg["plant_mode"]) {
             const std::string plant = state_cfg["plant_mode"].as<std::string>();

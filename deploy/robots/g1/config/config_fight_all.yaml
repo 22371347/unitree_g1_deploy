@@ -117,6 +117,7 @@ FSM:
   # ---- Fight 拳击（基础策略，速度指令驱动 + 5帧历史）----
   # 摔倒自动切 Recovery
   Fight:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed
@@ -134,6 +135,7 @@ FSM:
 
   # ---- Fight1 拳击动作（State_Fight1，按键触发一次性播放，播完自动回 Fight）----
   Fight1:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed
@@ -152,6 +154,7 @@ FSM:
 
   # ---- FightRight 右飞踢动作（复用 State_Fight1，按键触发一次性播放，播完自动回 Fight）----
   FightRight:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed
@@ -171,6 +174,7 @@ FSM:
 
   # ---- Fight2 足锁推动作（State_Fight2，按键触发一次性播放，播完自动回 Fight）----
   Fight2:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed
@@ -189,6 +193,7 @@ FSM:
 
   # ---- Backflip 后空翻动作（State_Backflip，进入稳定末帧 + r/RB+A 触发播放，播完自动回 Fight）----
   Backflip:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

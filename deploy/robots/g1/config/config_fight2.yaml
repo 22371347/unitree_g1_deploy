@@ -80,6 +80,7 @@ FSM:
   # motion_file 用 motion_deploy.npz：原 npz 含 bool/字符串数组（foot_contact/deployment_*）
   # 导致 cnpy 解析失败（failed fread），motion_deploy.npz 仅含 4 个 float 数组（joint_pos/joint_vel/body_pos_w/body_quat_w）
   Fight2:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

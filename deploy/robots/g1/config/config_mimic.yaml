@@ -68,6 +68,7 @@ FSM:
     policy_dir: config/policy/velocity
 
   Mimic_Dance1_subject2:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       Velocity: RT + A.on_pressed

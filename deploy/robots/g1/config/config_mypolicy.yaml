@@ -93,6 +93,7 @@ FSM:
   # ---- 你的策略状态（空白模板）----
   # 手柄 RB + A 从 Velocity / FixStand 切入
   MyPolicy:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

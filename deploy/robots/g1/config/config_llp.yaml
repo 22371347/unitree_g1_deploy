@@ -4,9 +4,10 @@
 #  启动(实机): ./g1_ctrl -c config_llp.yaml
 #  [2026-12-18 zx 基线 / LLP 方向]
 #  组员 Velocity/Zx/Recovery 显式 scene（5 ms implicitfast + pyramidal/impratio1 + 1kHz async）；
-#  我们自己的 Llp/Php/G1Depth/custom 默认 training（5 ms implicitfast + elliptic/impratio10 +
-#  5ms sync explicit PD，helper/training 口径）。PD 频率按策略：mode2 组员 async，mode1 自有 sync；
-#  不要对自有策略加 --async-pd（helper explicit 5ms 是稳定条件；zx async 只适用于组员策略）。
+#  我们自己的 Llp/Php/G1Depth/custom 在各自 config 中**显式** plant_mode: training
+#  （5 ms implicitfast + elliptic/impratio10 + 5ms sync explicit PD，helper/training 口径）。
+#  CtrlFSM 默认已恢复为 scene（不再默认 training）；默认 ./unitree_mujoco 走 zx 配置。
+#  PD 频率按策略：mode2 组员 async，mode1 自有 sync；不要对自有策略加 --async-pd。
 #  模式训练测试加 --sim-time-sync；起手用训练 q0：--init-pose simulate/init_pose_llp.yaml
 #  （不要用 FixStand/C2 站姿起手）。
 #
@@ -21,7 +22,7 @@
 #    **sync 5ms 时能走到 x≈3.3、越过箱，但随后仍倒；async 会更早在 ~1.5s 倒**。
 #    说明 31-body/global armature/friction 是正确方向，但 D51 的 PD 模式必须 sync 5ms；
 #    剩余在越箱后 C++ 与 helper 的 PD 增益/执行器/接触/状态细节；下一步逐步 q/qd/tau/contact 对照。
-#    默认 scene_g1_rev1 已回退到原始 friction（默认 Velocity/LLP 人工测试用）；helper 资产自带
+#    scene_g1_rev1 的 floor/box friction 1.0 已恢复（D50/D51 低层对齐）；helper 资产自带
 #    friction 1.0，D51 的 helper/31-body 测试请用 -s g1_29dof_llp_helper.xml。
 #    当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
 #    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
@@ -140,6 +141,7 @@ FSM:
   # ---- LLP 深度学生策略（type: Llp -> State_Llp）----
   # 键盘 d 或 手柄 R1 + Y 切入；进入后方向键/摇杆给速度指令
   Llp:
+    plant_mode: training
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

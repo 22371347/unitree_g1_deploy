@@ -77,7 +77,7 @@ inline struct SimulationConfig
     bool hold_until_policy_ready = false;
     bool headless = false;
     std::string depth_stream = "llp";  // all | llp | php | g1depth | zx (comma-separated)
-    bool sync_pd = true;   // policy-mode PD default (auto); kept for compatibility
+    bool sync_pd = false;  // startup/legacy default; auto uses mode1 sync / mode2 async
     bool pd_auto = true;   // auto: mode1 training=5ms sync, mode2 team scene=1kHz async; flags override
     bool force_sync = false;
     bool force_async = false;
@@ -188,7 +188,7 @@ inline po::variables_map helper(int argc, char** argv)
         config.sync_pd = config.force_sync && !config.force_async;
     } else {
         config.pd_auto = true;
-        config.sync_pd = true;
+        config.sync_pd = false;
     }
     if (config.no_hold) {
         config.hold_until_policy = false;
