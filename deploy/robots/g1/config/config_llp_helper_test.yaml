@@ -1,0 +1,209 @@
+# =====================================================================
+#  LLP helper 31-body 测试预设 (config_llp_helper_test.yaml)
+#  目的：用 helper 训练同源 31-body（g1_29dof_llp_helper.xml）+ global armature/
+#        friction 1.0 + 5ms elliptic + sync explicit PD 复现 D51 no-post 2.5m。
+#  场景/起手（显式）：
+#    ./simulate/build/unitree_mujoco -s /home/buaa/g1_deploy/src/assets/robots/unitree_g1/xmls/g1_29dof_llp_helper.xml \
+#      -o none --depth-stream llp --init-pose simulate/init_pose_llp_helper_2p5.yaml --headless
+#    ./deploy/robots/g1/build/g1_ctrl -n lo -c config_llp_helper_test.yaml \
+#      --start-state Llp --sim-time-sync --duration 12
+#  该 helper 资产自带 vault_box(1.7,0.5) / floor friction 1.0；box_near_x=1.5、
+#  robot 起点 x=-1.0,y=0.5 (2.5m before near edge)。post_vault=false（no-post）。
+#  policy.onnx 当前为 D51 model_12000；本测试用于定位越箱后 C++ vs helper 差距。
+# =====================================================================
+
+# =====================================================================
+#  D50 越障诊断预设 (config_d50_vault.yaml)
+#  仿真: ./g1_ctrl -n lo -c config_d50_vault.yaml
+#  （配 ./unitree_mujoco -o llp_train + simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml）
+#  实机: ./g1_ctrl -c config_d50_vault.yaml
+#  [2026-12-18 zx 基线 / LLP 方向]
+#  组员 Velocity/Zx/Recovery 显式 scene（5 ms implicitfast + pyramidal/impratio1 + 1kHz async）；
+#  我们自己的 Llp/Php/G1Depth/custom 默认 training（5 ms implicitfast + elliptic/impratio10 +
+#  5ms sync explicit PD，helper/training 口径）。PD 频率按策略：mode2 组员 async，mode1 自有 sync；
+#  不要对自有策略加 --async-pd（helper explicit 5ms 是稳定条件；zx async 只适用于组员策略）。
+#  模式训练测试加 --sim-time-sync；起手用训练 q0：--init-pose simulate/init_pose_llp.yaml
+#  （不要用 FixStand/C2 站姿起手）。
+#
+#  LLP 自身的训练契约（policy/llp/params/deploy_spec.json + helper asset）：
+#    深度 = 直接 64x48、fovy 70、fx=fy=34.2756、max 5 m、30 Hz；不是 zx 的 848x480 代理重采样。
+#    训练深度延迟 2~3 帧（trueclean/--no_noise 关闭；range/scale/dropout 另计）；当前 config 的
+#    depth_delay_frames:0 / depth_noise:false 与 trueclean 一致。
+#    helper 模型 = sim/mujoco/assets/g1_29dof_rev10_vault.xml（5ms implicitfast/elliptic/impratio10）；
+#    该模型带 floor/vault_box friction 1.0/1.0。helper 稳定条件还需 deploy-sim plant：
+#    全局 armature=0.01 / damping=0.05 / frictionloss=0.2（--plant-deploy-sim）+ explicit 5ms PD。
+#    已把 helper 31-body/merged-fixed-joint 模型接进 C++（g1_29dof_llp_helper.xml）：
+#    **sync 5ms 时能走到 x≈3.3、越过箱，但随后仍倒；async 会更早在 ~1.5s 倒**。
+#    说明 31-body/global armature/friction 是正确方向，但 D51 的 PD 模式必须 sync 5ms；
+#    剩余在越箱后 C++ 与 helper 的 PD 增益/执行器/接触/状态细节；下一步逐步 q/qd/tau/contact 对照。
+#    默认 scene_g1_rev1 已回退到原始 friction（默认 Velocity/LLP 人工测试用）；helper 资产自带
+#    friction 1.0，D51 的 helper/31-body 测试请用 -s g1_29dof_llp_helper.xml。
+#    当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
+#    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
+#    exported/deploy.json 已是 D51 契约；params/deploy_spec.json 仍是 C2_8000，需刷新。
+# =====================================================================
+#  本预设近似 D50 的 vault 命令：constant + body(vx,vy=0) + A_YAW=0.8。
+#  D50 完整命令已实现：vault constant/body+A_YAW → far_x+0.1（8.517）起 1 s ramp
+#  → 随机 loco（UNIFIED_POST_VAULT_LOCO=1；POST_VAULT_MODE=loco；VX_MIN=0；
+#  GATE_ON_PASS=1 时等 vault_box_passed）。2026-12-17 重测：2.5/3/4 m 仍倒；
+#  gate=0 的 2.5 m 也倒；缺 post-vault 是真实 bug，但补上后仍不足；剩余候选是
+#  显式 PD/plant/起点/bad_orientation。不要把单次 C++ 结果等同 81.5/73.4 统计。
+#  2026-12-18 zx 基线：旧结论来自 --sync-pd（5ms sync+elliptic）路径；该路径已被 zx/Velocity
+#  证明会引入明显抖动/不稳。请用默认 scene/async + --sim-time-sync 重测，再谈深度延迟/噪声。
+#  起点由 init_pose_llp_switch*.yaml 指定。
+#  D50 trueclean 的完整 81.5/73.4 不能由本预设单独评估（见 HANDOFF 报告 §11），
+#  本预设用于隔离“命令/坐标系 + 起点 + 箱”与“plant/执行器”的差距。
+#  当前 policy.onnx 为 D51 model_12000（20261217_170347）；D50 备份是 policy_d50_10000.onnx.bak；
+#  C2 备份是 policy_c2_8000.onnx.bak，若换回 C2 请用 config_llp.yaml（world_x）。
+# =====================================================================
+
+#  LLP 策略相关资产：
+#   (1) 单 ONNX：config/policy/llp/exported/policy.onnx
+#       (obs[1,12672] -> action[1,29]，normalizer 已折叠)
+#   (2) 部署参数：config/policy/llp/params/deploy.yaml
+#       (29 维关节映射/PD/q_default、速度指令范围、7 项观测 × 4 帧)
+#   (3) 深度来源：/dev/shm/llp_depth_shm (float32, 48x64, 行优先, 米制, 30Hz)
+#       仿真由 unitree_mujoco 发布；实机使用同契约的真深度源
+#
+#  观测: depth_image(4×48×64) | velocity_command | projected_gravity
+#        | base_ang_vel | joint_pos_rel | joint_vel | last_action（各 4 帧）
+#  动作: q_target = q_default + 1.0 * action
+#
+#  按键（Llp 用 id 4，键盘 d）：
+#   键盘  a=Passive   b=FixStand   c=Velocity   d=Llp
+#         D50 constant/body+A_YAW vault 诊断：自动前进/航向纠偏，方向键不参与；
+#         平地站立/键盘移动请用 config.yaml 或 config_llp_loco.yaml。
+#   手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> Llp     LT+B -> Passive(急停)
+# =====================================================================
+
+# ---------------------------------------------------------------------
+#  键盘字母 -> 状态名（可选；不写则用 CtrlFSM 内置默认映射）
+# ---------------------------------------------------------------------
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Llp
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # LLP 深度学生策略（type: Llp -> State_Llp）
+    # id 4 = 设计时预留给自定义策略的序号，对应键盘 d
+    Llp:
+      id: 4
+      type: Llp
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      3,3,3,3,3,3,
+      3,3,3,3,3,3,
+      3,3,3,
+      3,3,3,3,3,3,3,
+      3,3,3,3,3,3,3,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Llp: RB + Y.on_pressed
+    kp: [
+      100,100,100,150,40,40,
+      100,100,100,150,40,40,
+      200,200,200,
+      40,40,40,40,40,40,40,
+      40,40,40,40,40,40,40,
+    ]
+    kd: [
+      2,2,2,4,2,2,
+      2,2,2,4,2,2,
+      5,5,5,
+      10,10,10,10,10,10,10,
+      10,10,10,10,10,10,10,
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [ -0.1, 0,0,0.3,-0.2,0,
+        -0.1, 0,0,0.3,-0.2,0,
+        0,0,0,
+        0.35, 0.18,0,0.87,0,0,0,
+        0.35,-0.18,0,0.87,0,0,0
+      ]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    plant_mode: scene  # 与组员 Velocity 一致：5ms pyra + 1kHz async；mode 1 的 5ms sync/elliptic 曾造成明显抖动
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Llp: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- LLP 深度学生策略（type: Llp -> State_Llp）----
+  # 键盘 d 或 手柄 R1 + Y 切入；进入后方向键/摇杆给速度指令
+  Llp:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/llp
+    depth_shm: llp_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
+    disable_depth: false        # true -> 喂全量程深度（A/B 测试用）
+    depth_noise: false          # true -> 复现训练深度噪声（σ=0.0025+0.01d + 尺度抖动）
+    depth_delay_frames: 0       # 深度延迟（单位=相机帧）。训练 C2 为 2~3；A/B 时可试 2
+    # ---- 速度指令（对照训练代码 unified_velocity_command / _play_position_command）----
+    # stick   : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
+    # D50 vault 诊断：constant + body (vx, vy=0) + A_YAW=0.8；
+    # 不像 world_x 那样做 world→body 旋转，也不在 pass_x 后归零（尚无 post-vault 随机 loco）。
+    # 起点用 init_pose_llp_switch{2p5,3p0,4p0}.yaml；box_near_x 只用于 A_YAW 门控。
+    command_mode: constant_body
+    # D50 post-vault: after vault_box_passed and x > box_far_x+margin, 1 s ramp
+    # to random loco (UNIFIED_POST_VAULT_LOCO=1; POST_VAULT_MODE=loco; VX_MIN=0).
+    post_vault: false
+    box_far_x: 1.9
+    post_vault_margin: 0.1
+    post_vault_ramp: 1.0
+    post_vault_vx_min: 0.0
+    post_vault_gate_on_pass: true
+    post_vault_reset_x: 7.017
+    post_vault_mode: loco
+    world_x_vx: 1.0
+    yaw_k: 0.8
+    yaw_wz_clamp: 0.5
+    yaw_d_gate: 1.5
+    yaw_band: 0.3
+    box_near_x: 1.5
+    pass_x: 8.917
+    # 姿态保护阈值(rad)：训练/评测口径为 倾角>1.2rad 且 骨盆<0.45m，翻越峰值~86°(1.5rad)
+    # 但当时高度 0.8m 不算摔。部署侧无高度源，故用纯倾角阈值并留裕量：
+    bad_orientation_limit: 1.2  # D50 训练/评测口径；超限回 Passive
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

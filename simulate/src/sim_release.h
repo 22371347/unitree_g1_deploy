@@ -19,8 +19,8 @@ inline std::mutex g_mj_mutex;
 inline UnitreeSDK2BridgeBase* g_bridge = nullptr;
 
 // Runtime actuator mode: true = compute PD inside the physics step (5 ms);
-// false = use the asynchronous 1 kHz DDS bridge (real-robot-like, default).
-inline std::atomic<bool> g_use_sync_pd{false};
+// false = use the asynchronous 1 kHz DDS bridge (real-robot-like).
+inline std::atomic<bool> g_use_sync_pd{true};
 
 // mode 2 (scene/zx): reproduce the teammate bridge's unilateral speed guard
 // (zero torque when a joint is at/over its hardware velocity limit and the

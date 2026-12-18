@@ -1,9 +1,10 @@
-# ===== 当前(2026-12-18)为 zx 对齐测试 =====
-# robot_scene 指向组员 climb 场景 scene_climb_v2_zx.xml；obstacle=none 表示不叠加
-# 旧 llp/php 箱体（场景自带 climb_box）；depth_stream=zx 使用训练代理 remap。
-# 恢复 LLP/D50：cp config.yaml.bak_zx_20261218_113518 config.yaml（或 --depth-stream/--obstacle 覆盖）。
+# ===== 2026-12-18 默认配置回退到 zx 之前的 LLp/training 基线 =====
+# scene_g1_rev1 + obstacle llp + depth_stream llp；Velocity/LLp 默认人工测试使用本配置。
+# zx 测试必须显式指定：-s src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml
+#   -o none --depth-stream zx --init-pose simulate/init_pose_llp.yaml
+# （不要依赖默认 config 的 robot_scene/obstacle/depth_stream）。
 robot: "g1"
-robot_scene: "src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml"
+robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_rev1.xml"
 #robot: "g1_23dof"
 #robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_23dof.xml"
 #robot: "h1_2"
@@ -44,7 +45,7 @@ enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 #             ./unitree_mujoco -o llp --obstacle-dist 4.0
 #             ./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length
 #                              5 --obstacle-height 0.355 --obstacle-y 0 --obstacle-z -1
-obstacle: "none"  # zx 场景自身带 climb_box；旧 llp/php 箱体不再叠加
+obstacle: "llp"
 obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米（llp/php 共用）
 obstacle_thick: 0.4     # LLP 箱厚度 (x)
 obstacle_length: 5.0    # LLP 箱长度 (y)
@@ -59,10 +60,6 @@ php_box_height: 0.586   # 高 (z)
 php_box_y: 0.0          # 箱中心 y，米
 php_box_z: -1.0         # 箱中心 z；<0 = 底面贴地
 
-# zx 深度延迟：与组员 config_climb_depth_ppo_30000 一致（30 Hz 采集 + 20 ms 交付）
-# 0 = 无额外延迟；20 = 训练 Play 延迟（默认）
-zx_depth_delay_ms: 20.0
-
 # zx 越障箱（-o zx；治骁 depth_ppo_30000 训练口径）
 #   README §7：横向宽约 1.044 m、沿行进方向厚约 0.713 m、顶面距地 0.586 m；
 #   起点建议骨盆距前侧约 1.99 m、正对箱体，指令 [1,0,0]
@@ -74,7 +71,5 @@ zx_box_y: 0.0           # 箱中心 y，米
 zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
 
 # 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
-# all | llp | php | g1depth | zx，可逗号分隔。
-# 当前 config.yaml 指向 zx 场景，默认只渲染 zx（训练代理 remap + 30 Hz + 20 ms）。
-# 做 LLP/D50 测试时恢复 config.yaml.bak_* 或显式 --depth-stream llp。
-depth_stream: "zx"
+# all | llp | php | g1depth | zx，可逗号分隔；默认只渲染 LLP（当前 loco 测试）
+depth_stream: "llp"

@@ -53,7 +53,7 @@ static plant_mode::Shared* g_plant_mode = nullptr;
 // 0 = real/original plant (Passive/FixStand): 0.002 s / Euler / pyramidal / ±25 Nm,
 //     1 kHz async DDS PD.
 // 1 = training plant (our LLP/D50/D51/C2 policies): 0.005 s / implicitfast /
-//     elliptic / impratio 10 / ±50 Nm, 1 kHz async DDS PD.
+//     elliptic / impratio 10 / ±50 Nm, 5 ms synchronous explicit PD (training/helper).
 static void ApplyPlantMode(mjModel* m, int mode)
 {
   if (!m) return;
@@ -96,10 +96,12 @@ static void ApplyPlantMode(mjModel* m, int mode)
 
   bool use_sync;
   if (param::config.pd_auto) {
-    // zx/Velocity A/B: the 5 ms synchronous PD was the main Velocity jitter
-    // source; the team bridge and the real robot both run the 1 kHz async PD.
-    // Keep --sync-pd as an explicit A/B override only.
-    use_sync = false;
+    // PD mode is policy/training-specific:
+    //   mode 2 (team Velocity/Zx/Recovery) = 1 kHz async;
+    //   mode 1 (our LLP/D50/D51/C2) = 5 ms sync explicit PD (helper/training).
+    // The zx/Velocity sync jitter was caused by running the team policy on the
+    // training mode; the fix is the state-level scene/async, not changing mode 1.
+    use_sync = (mode == 1);
   } else {
     use_sync = param::config.force_sync && !param::config.force_async;
   }
