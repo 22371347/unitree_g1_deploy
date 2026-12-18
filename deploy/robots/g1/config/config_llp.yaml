@@ -3,16 +3,23 @@
 #  启动(仿真): ./unitree_mujoco -o llp_train && ./g1_ctrl -n lo -c config_llp.yaml
 #  启动(实机): ./g1_ctrl -c config_llp.yaml
 #  [2026-12-18 zx 基线 / LLP 方向]
-#  非 Passive/FixStand 策略状态现在默认 plant_mode: scene（5 ms implicitfast + pyramidal/impratio1
-#  + 1 kHz 异步显式 PD）。不要再给策略测试加 --sync-pd：它会把 PD 强制回 5 ms 同步，
-#  zx/Velocity 的 A/B 已证明该路径会有明显抖动/不稳。策略测试统一加 --sim-time-sync，
-#  起手用训练 q0：--init-pose simulate/init_pose_llp.yaml（不要用 FixStand/C2 站姿起手）。
+#  组员 Velocity/Zx/Recovery 显式 scene（5 ms implicitfast + pyramidal/impratio1 + 1kHz async）；
+#  我们自己的 Llp/Php/G1Depth/custom 默认 training（5 ms implicitfast + elliptic/impratio10 +
+#  1kHz async）。PD 默认已改 1kHz async；不要再加 --sync-pd（5 ms sync 已被 zx/Velocity A/B
+#  证明是主要抖动源，仅保留给显式 A/B）。模式训练测试加 --sim-time-sync；起手用训练 q0：
+#  --init-pose simulate/init_pose_llp.yaml（不要用 FixStand/C2 站姿起手）。
 #
-#  LLP 自身的训练契约（policy/llp/params/deploy_spec.json）：
+#  LLP 自身的训练契约（policy/llp/params/deploy_spec.json + helper asset）：
 #    深度 = 直接 64x48、fovy 70、fx=fy=34.2756、max 5 m、30 Hz；不是 zx 的 848x480 代理重采样。
-#    训练深度延迟 2~3 帧（range/scale/dropout 噪声另计）；当前 config 的 depth_delay_frames:0 /
-#    depth_noise:false 是 A/B 调试值，不是训练口径。先对齐 plant/起手/时钟，再依次测试 delay=2/3
-#    和 noise。当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
+#    训练深度延迟 2~3 帧（trueclean/--no_noise 关闭；range/scale/dropout 另计）；当前 config 的
+#    depth_delay_frames:0 / depth_noise:false 与 trueclean 一致。
+#    helper 模型 = sim/mujoco/assets/g1_29dof_rev10_vault.xml（5ms implicitfast/elliptic/impratio10）；
+#    该模型带 floor/vault_box friction 1.0/1.0。helper 稳定条件还需 deploy-sim plant：
+#    全局 armature=0.01 / damping=0.05 / frictionloss=0.2（--plant-deploy-sim）+ explicit PD。
+#    C++ 当前用 teammate 40-body model；D51 2.5m 的 scene/async、training/async、global armature、
+#    friction 1.0、sync 全部仍倒；下一步用 helper 31-body/merged-fixed-joint 模型与 C++ 逐步
+#    q/qd/tau/contact 对照，而不是继续改 policy/obs/action/深度。
+#    当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
 #    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
 #    exported/deploy.json 已是 D51 契约；params/deploy_spec.json 仍是 C2_8000，需刷新。
 # =====================================================================

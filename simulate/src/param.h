@@ -77,11 +77,12 @@ inline struct SimulationConfig
     bool hold_until_policy_ready = false;
     bool headless = false;
     std::string depth_stream = "llp";  // all | llp | php | g1depth | zx (comma-separated)
-    bool sync_pd = true;   // policy-mode PD default (auto); kept for compatibility
-    bool pd_auto = true;   // auto: Passive/FixStand use async+real plant, policies use sync+training plant
+    bool sync_pd = false;  // legacy; auto policy PD is now 1 kHz async (--sync-pd forces sync)
+    bool pd_auto = true;   // auto: all modes use 1 kHz async; --sync-pd/--async-pd override
     bool force_sync = false;
     bool force_async = false;
     bool no_hold = false;
+    bool no_velocity_guard = false;  // A/B: disable the teammate bridge's unilateral velocity guard
     double policy_ready_settle_ms = 20.0;  // hold after first policy action is signalled
     int bridge_hz = 1000;  // simulated DDS/PD bridge rate (real robot firmware is 1 kHz)
 
@@ -174,6 +175,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("sync-pd", po::bool_switch(&config.force_sync), "force synchronous PD for all states (default: automatic per state)")
         ("async-pd", po::bool_switch(&config.force_async), "force the asynchronous 1 kHz DDS bridge for all states")
         ("no-hold", po::bool_switch(&config.no_hold), "do not hold the robot at the initial pose while waiting for a controller")
+        ("no-velocity-guard", po::bool_switch(&config.no_velocity_guard), "disable the teammate bridge speed guard (A/B)")
         ("policy-ready-settle-ms", po::value<double>(&config.policy_ready_settle_ms), "hold this many ms after first policy action before releasing physics")
         ("bridge-hz", po::value<int>(&config.bridge_hz), "simulated DDS/PD bridge rate (Hz); default 1000")
     ;
@@ -186,7 +188,7 @@ inline po::variables_map helper(int argc, char** argv)
         config.sync_pd = config.force_sync && !config.force_async;
     } else {
         config.pd_auto = true;
-        config.sync_pd = true;
+        config.sync_pd = false;
     }
     if (config.no_hold) {
         config.hold_until_policy = false;

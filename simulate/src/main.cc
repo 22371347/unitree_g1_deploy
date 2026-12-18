@@ -52,15 +52,18 @@ static plant_mode::Shared* g_plant_mode = nullptr;
 
 // 0 = real/original plant (Passive/FixStand): 0.002 s / Euler / pyramidal / ±25 Nm,
 //     1 kHz async DDS PD.
-// 1 = training plant (learned policies): 0.005 s / implicitfast / elliptic /
-//     impratio 10 / ±50 Nm, synchronous 5 ms PD.
+// 1 = training plant (our LLP/D50/D51/C2 policies): 0.005 s / implicitfast /
+//     elliptic / impratio 10 / ±50 Nm, 1 kHz async DDS PD.
 static void ApplyPlantMode(mjModel* m, int mode)
 {
   if (!m) return;
   // mode 0: original/real plant (Passive/FixStand)
   // mode 1: training plant (LLP/C2/D50): 5 ms implicitfast + elliptic/impratio10
-  // mode 2: scene plant (zx/climb training scene): keep the scene's solver
-  //         options (pyramidal, impratio 1) and use the 1 kHz explicit-PD bridge.
+  // mode 2: training/team plant (zx/Velocity/LLP): 5 ms implicitfast +
+  //         pyramidal/impratio1 + the asynchronous 1 kHz explicit-PD bridge.
+  //         Set explicitly instead of trusting the scene file: the zx scene has
+  //         these options but the LLP/D50 scene did not (default 2 ms Euler),
+  //         which silently changed the training timestep.
   if (mode == 1) {
     m->opt.timestep = 0.005;
     m->opt.integrator = 3;   // implicitfast
@@ -69,6 +72,11 @@ static void ApplyPlantMode(mjModel* m, int mode)
   } else if (mode == 0) {
     m->opt.timestep = 0.002;
     m->opt.integrator = 0;   // Euler
+    m->opt.cone = 0;         // pyramidal
+    m->opt.impratio = 1.0;
+  } else if (mode == 2) {
+    m->opt.timestep = 0.005;
+    m->opt.integrator = 3;   // implicitfast
     m->opt.cone = 0;         // pyramidal
     m->opt.impratio = 1.0;
   }
@@ -88,12 +96,15 @@ static void ApplyPlantMode(mjModel* m, int mode)
 
   bool use_sync;
   if (param::config.pd_auto) {
-    use_sync = (mode == 1);
+    // zx/Velocity A/B: the 5 ms synchronous PD was the main Velocity jitter
+    // source; the team bridge and the real robot both run the 1 kHz async PD.
+    // Keep --sync-pd as an explicit A/B override only.
+    use_sync = false;
   } else {
     use_sync = param::config.force_sync && !param::config.force_async;
   }
   g_use_sync_pd.store(use_sync);
-  g_velocity_guard.store(mode == 2);
+  g_velocity_guard.store(mode == 2 && !param::config.no_velocity_guard);
 }
 
 extern "C"

@@ -208,6 +208,7 @@ FSM:
 
   # ---- Recovery AMP 倒地恢复（恢复站立后统一回 Fight）----
   Recovery:
+    plant_mode: scene
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed

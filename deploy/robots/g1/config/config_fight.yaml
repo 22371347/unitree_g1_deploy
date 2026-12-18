@@ -135,6 +135,7 @@ FSM:
   # ---- Recovery 恢复策略（type: RLBase，AMP 恢复，config/policy/amp_recovery）----
   # 由 Fight 摔倒自动切入；恢复站立（直立+高度≥0.55+角速度<1.0，持续 500ms）后自动回 Fight
   Recovery:
+    plant_mode: scene
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed
