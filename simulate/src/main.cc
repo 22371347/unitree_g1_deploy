@@ -74,7 +74,7 @@ static void ApplyPlantMode(mjModel* m, int mode)
     m->opt.integrator = 0;   // Euler
     m->opt.cone = 0;         // pyramidal
     m->opt.impratio = 1.0;
-  } else if (mode == 2 || mode == 3) {
+  } else if (mode == 2) {
     m->opt.timestep = 0.005;
     m->opt.integrator = 3;   // implicitfast
     m->opt.cone = 0;         // pyramidal
@@ -83,7 +83,7 @@ static void ApplyPlantMode(mjModel* m, int mode)
   m->opt.solver = 2;         // Newton (same in all profiles)
   m->opt.iterations = 100;
 
-  if (mode != 2 && mode != 3) {
+  if (mode != 2) {
     const double lim = (mode == 1) ? 50.0 : 25.0;
     for (const char* name : {"right_ankle_pitch", "right_ankle_roll", "waist_roll", "waist_pitch"}) {
       const int ai = mj_name2id(m, mjOBJ_ACTUATOR, name);
@@ -106,23 +106,7 @@ static void ApplyPlantMode(mjModel* m, int mode)
     use_sync = param::config.force_sync && !param::config.force_async;
   }
   g_use_sync_pd.store(use_sync);
-  g_velocity_guard.store((mode == 2 || mode == 3) && !param::config.no_velocity_guard);
-
-  // zx-specific training armature (team's zx/climb training used a global
-  // armature of 0.01, unlike our per-joint training default). Only mode 3
-  // changes it; all other modes restore the model's original armature.
-  static mjtNum g_orig_armature[128];
-  static int g_orig_armature_n = -1;
-  if (g_orig_armature_n < 0) {
-    g_orig_armature_n = std::min(m->nv, 128);
-    for (int i = 0; i < g_orig_armature_n; ++i) g_orig_armature[i] = m->dof_armature[i];
-  }
-  for (int i = 0; i < g_orig_armature_n; ++i) m->dof_armature[i] = g_orig_armature[i];
-  if (mode == 3) {
-    for (int j = 0; j < m->njnt; ++j) {
-      if (m->jnt_type[j] == mjJNT_HINGE) m->dof_armature[m->jnt_dofadr[j]] = 0.01;
-    }
-  }
+  g_velocity_guard.store(mode == 2 && !param::config.no_velocity_guard);
 }
 
 extern "C"

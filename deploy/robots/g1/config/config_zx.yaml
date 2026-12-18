@@ -128,8 +128,7 @@ FSM:
     policy_dir: config/policy/zx
     # 与组员 climb sim2sim 一致：使用场景自身求解器选项（5 ms implicitfast、
     # pyramidal/impratio1）和 1 kHz 显式 PD 桥，而不是 C2/LLP 的 training plant。
-    # zx 额外使用组员训练的全局 armature=0.01（其他状态保持逐关节训练值）。
-    plant_mode: zx
+    plant_mode: scene
     depth_shm: zx_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
     disable_depth: false       # true -> 喂全无效深度（A/B 测试用）
     # 速度指令：
