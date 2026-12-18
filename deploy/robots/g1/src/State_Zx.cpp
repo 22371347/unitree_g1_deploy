@@ -58,6 +58,25 @@ bool               g_norm_loaded = false;
 bool  g_cmd_const = true;
 float g_cmd_vx = 1.0f, g_cmd_vy = 0.0f, g_cmd_wz = 0.0f;
 
+// 当前实际速度指令（用于观测与调试日志，避免 stick 模式仍打印 const 值）
+void CurrentZxCommand(isaaclab::ManagerBasedRLEnv* env, float& vx, float& vy, float& wz)
+{
+    if (g_cmd_const) {
+        vx = g_cmd_vx; vy = g_cmd_vy; wz = g_cmd_wz;
+        return;
+    }
+    float ly = 0.0f, lx = 0.0f, rx = 0.0f;
+    if (env->robot->data.joystick) {
+        ly = env->robot->data.joystick->ly();
+        lx = env->robot->data.joystick->lx();
+        rx = env->robot->data.joystick->rx();
+    }
+    const auto r = env->cfg["commands"]["base_velocity"]["ranges"];
+    vx = std::clamp(ly, r["lin_vel_x"][0].as<float>(), r["lin_vel_x"][1].as<float>());
+    vy = std::clamp(-lx, r["lin_vel_y"][0].as<float>(), r["lin_vel_y"][1].as<float>());
+    wz = std::clamp(-rx, r["ang_vel_z"][0].as<float>(), r["ang_vel_z"][1].as<float>());
+}
+
 // 深度统计（run() 调试输出）
 std::atomic<float> g_depth_min{0.0f}, g_depth_mean{0.0f}, g_depth_far_frac{0.0f};
 std::atomic<double> g_policy_hz{0.0};
@@ -148,21 +167,10 @@ REGISTER_OBSERVATION(zx_proprio)
     std::vector<float> P(PROP_DIM, 0.0f);
 
     // [0,3) velocity_command（期望值，机体系）
-    if (g_cmd_const) {
-        P[0] = g_cmd_vx;
-        P[1] = g_cmd_vy;
-        P[2] = g_cmd_wz;
-    } else {
-        float ly = 0.0f, lx = 0.0f, rx = 0.0f;
-        if (d.joystick) {
-            ly = d.joystick->ly();
-            lx = d.joystick->lx();
-            rx = d.joystick->rx();
-        }
-        const auto r = env->cfg["commands"]["base_velocity"]["ranges"];
-        P[0] = std::clamp(ly, r["lin_vel_x"][0].as<float>(), r["lin_vel_x"][1].as<float>());
-        P[1] = std::clamp(-lx, r["lin_vel_y"][0].as<float>(), r["lin_vel_y"][1].as<float>());
-        P[2] = std::clamp(-rx, r["ang_vel_z"][0].as<float>(), r["ang_vel_z"][1].as<float>());
+    {
+        float vx = 0.0f, vy = 0.0f, wz = 0.0f;
+        CurrentZxCommand(env, vx, vy, wz);
+        P[0] = vx; P[1] = vy; P[2] = wz;
     }
 
     // [3,6) projected_gravity（pelvis 系；直立约 [0,0,-1]）
@@ -313,8 +321,13 @@ State_Zx::State_Zx(int state_mode, std::string state_string)
     if (cfg["const_vx"]) g_cmd_vx = cfg["const_vx"].as<float>();
     if (cfg["const_vy"]) g_cmd_vy = cfg["const_vy"].as<float>();
     if (cfg["const_wz"]) g_cmd_wz = cfg["const_wz"].as<float>();
-    spdlog::info("[State_Zx] command_mode={} const=[{:.2f},{:.2f},{:.2f}] depth_shm={}",
-                 cmd_mode, g_cmd_vx, g_cmd_vy, g_cmd_wz, g_shm_name);
+    if (g_cmd_const) {
+        spdlog::info("[State_Zx] command_mode={} const=[{:.2f},{:.2f},{:.2f}] depth_shm={}",
+                     cmd_mode, g_cmd_vx, g_cmd_vy, g_cmd_wz, g_shm_name);
+    } else {
+        spdlog::info("[State_Zx] command_mode={} (keyboard/joystick) depth_shm={}",
+                     cmd_mode, g_shm_name);
+    }
 
     auto articulation = std::make_shared<unitree::BaseArticulation<LowState_t::SharedPtr>>(
         FSMState::lowstate);
@@ -390,7 +403,7 @@ void State_Zx::enter()
     }
 
     spdlog::info("[State_Zx] entered (depth shm '{}', cmd {}).",
-                 g_shm_name, g_cmd_const ? "const [1,0,0]" : "stick");
+                 g_shm_name, g_cmd_const ? "const" : "stick");
 
     policy_thread_running = true;
     policy_thread = std::thread([this] {
@@ -464,10 +477,12 @@ void State_Zx::run()
         const auto& av = env->robot->data.root_ang_vel_b;
         float amax = 0.0f;
         for (float a : action) amax = std::max(amax, std::fabs(a));
+        float vx = 0.0f, vy = 0.0f, wz = 0.0f;
+        CurrentZxCommand(env.get(), vx, vy, wz);
         spdlog::info("[State_Zx] hz={:.1f} depth={} cmd=({:.2f},{:.2f},{:.2f}) | "
                      "|a|max={:.2f} angvel={:.2f} | depth min={:.2f} mean={:.2f} invalid={:.2f}",
                      g_policy_hz.load(), (g_depth_shm ? 1 : 0),
-                     g_cmd_vx, g_cmd_vy, g_cmd_wz,
+                     vx, vy, wz,
                      amax, std::sqrt(av[0] * av[0] + av[1] * av[1] + av[2] * av[2]),
                      g_depth_min.load(), g_depth_mean.load(), g_depth_far_frac.load());
     }

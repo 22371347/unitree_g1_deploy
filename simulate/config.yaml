@@ -3,7 +3,7 @@
 # 默认 CtrlFSM policy states = scene；自有 LLP/Php/G1Depth/custom 在各自 config 中显式 training。
 # 跑 LLP/D50/D51 时用对应 config 显式选择 training，并显式覆盖 scene/obstacle/--init-pose。
 robot: "g1"
-robot_scene: "src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml"
+robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_rev1.xml"
 #robot: "g1_23dof"
 #robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_23dof.xml"
 #robot: "h1_2"
@@ -25,7 +25,7 @@ print_scene_information: 1 # Print link, joint and sensors information of robot
 
 enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 
-# ---- 障碍物（启动时二选一；命令行可覆盖）----
+# ---- 障碍物（由本文件 obstacle 字段选择；不再提供 -o/--obstacle 命令行）----
 #   llp  : 0.4(厚x) × 5(长y) × 0.355(高z，露出地面) m 长方体，近侧边距原点
 #          obstacle_dist
 #          训练场景里是 0.6 m 高的箱体、箱心 z=0.055（下埋 0.245 m），露出地
@@ -38,13 +38,9 @@ enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 #          （原 79-box 实验室实测地形保留在 php_field_terrain.xml，回退时改
 #           scene_g1.xml 的 include 即可）
 #   none : 纯平地
-# 命令行示例：./unitree_mujoco -o php
-#             ./unitree_mujoco -o php --obstacle-dist 2.5 --php-box-height 0.5
-#             ./unitree_mujoco -o llp_train
-#             ./unitree_mujoco -o llp --obstacle-dist 4.0
-#             ./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length
-#                              5 --obstacle-height 0.355 --obstacle-y 0 --obstacle-z -1
-obstacle: "none"  # zx 场景自身带 climb_box；旧 llp/php 箱体不再叠加
+# 选择方式：改本文件的 obstacle 字段 / robot_scene；尺寸/距离仍可用
+# --obstacle-dist/-thick/-length/-height 等命令行微调。
+obstacle: "llp"  # llp | llp_train | php | none；Zx 场景改用 scene_climb_v2_zx.xml + obstacle none
 obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米（llp/php 共用）
 obstacle_thick: 0.4     # LLP 箱厚度 (x)
 obstacle_length: 5.0    # LLP 箱长度 (y)
@@ -52,7 +48,7 @@ obstacle_height: 0.355  # LLP 箱露出地面的有效高度 (z)
 obstacle_y: 0.0         # LLP 箱中心 y（左为正），米
 obstacle_z: -1.0        # LLP 箱中心 z；<0 = 底面贴地（等价于 0.5*height）
 
-# PHP 越障箱（-o php；单块长方体 php_vault_box）
+# PHP 越障箱（obstacle: php；单块长方体 php_vault_box）
 php_box_thick: 0.704    # 沿前进方向宽 (x)
 php_box_length: 1.482   # 横向长 (y)
 php_box_height: 0.586   # 高 (z)
@@ -60,21 +56,16 @@ php_box_y: 0.0          # 箱中心 y，米
 php_box_z: -1.0         # 箱中心 z；<0 = 底面贴地
 
 # zx 深度延迟：与组员 config_climb_depth_ppo_30000 一致（30 Hz 采集 + 20 ms 交付）
+# 跑 Zx 时把 robot_scene 改为 scene_climb_v2_zx.xml、depth_stream 改为 zx、
+# obstacle 改为 none（Zx 场景自带 climb_box）。
 # 0 = 无额外延迟；20 = 训练 Play 延迟（默认）
 zx_depth_delay_ms: 20.0
 
-# zx 越障箱（-o zx；治骁 depth_ppo_30000 训练口径）
-#   README §7：横向宽约 1.044 m、沿行进方向厚约 0.713 m、顶面距地 0.586 m；
-#   起点建议骨盆距前侧约 1.99 m、正对箱体，指令 [1,0,0]
-zx_box_dist: 1.99       # 近侧边距原点 (x)
-zx_box_thick: 0.713     # 沿行进方向厚 (x)
-zx_box_length: 1.044    # 横向宽 (y)
-zx_box_height: 0.586    # 露出地面高 (z)
-zx_box_y: 0.0           # 箱中心 y，米
-zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
+# Zx 训练箱体在 scene_climb_v2_zx.xml 自身里（0.713 x 1.044 x 0.586 m），
+# 不再通过 obstacle 字段/命令行叠加。
 
 # 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
 # all | llp | php | g1depth | zx，可逗号分隔。
 # 当前 config.yaml 指向 zx 场景，默认只渲染 zx（训练代理 remap + 30 Hz + 20 ms）。
 # 做 LLP/D50 测试时恢复 config.yaml.bak_* 或显式 --depth-stream llp。
-depth_stream: "zx"
+depth_stream: "llp"

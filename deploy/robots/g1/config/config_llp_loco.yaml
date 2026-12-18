@@ -114,8 +114,8 @@ FSM:
     #           并叠加航向纠偏 wz = clamp(-yaw_k*yaw, ±yaw_wz_clamp)，
     #           距障碍近边 < yaw_d_gate 后在 yaw_band 内线性关掉（翻越段不纠偏），
     #           机器人 x > pass_x 后指令归零。
-    # ⚠️ world_x 的 box_near_x / pass_x 按 `./unitree_mujoco -o llp_train` 预设填写；
-    #    若用 `-o llp`（近边 3.0 m）请改成 box_near_x: 3.0 / pass_x: 3.9。
+    # ⚠️ world_x 的 box_near_x / pass_x 按 `simulate/config.yaml obstacle: llp_train` 填写；
+    #    若用 `obstacle: llp`（近边 3.0 m）请改成 box_near_x: 3.0 / pass_x: 3.9。
     command_mode: stick
     world_x_vx: 1.0
     yaw_k: 0.8

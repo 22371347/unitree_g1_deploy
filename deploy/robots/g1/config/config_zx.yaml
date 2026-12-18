@@ -1,6 +1,6 @@
 # =====================================================================
 #  治骁 depth_ppo_30000 越障策略预设 (config_zx.yaml)
-#  启动(仿真): 见 simulate/config.yaml（当前 robot_scene 指向组员 climb 场景）
+#  启动(仿真): 先把 simulate/config.yaml 改为 scene_climb_v2_zx.xml / obstacle none / depth_stream zx
 #  启动(实机): ./g1_ctrl -c config_zx.yaml
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + 治骁越障策略(Zx)
@@ -21,7 +21,9 @@
 #
 #  观测: zx_proprio(96, 已归一化) | zx_depth_feature(64) = 160（一次推理）
 #  动作: q_target = q0 + 1.0 * action
-#  指令: 训练翻越恒为 [1,0,0]（command_mode: const）
+#  指令: 进入时指令为零，由键盘/手柄/摇杆给出速度指令（command_mode: stick）。
+#        注意：该策略训练以翻越为主，零指令下仍会缓慢前进（不是 LLP 那种站稳）；
+#        需要真正静止请悬空/外接支撑，或另行实现 q0 保持。
 #
 #  按键（Zx 用 id 4，键盘 d）：
 #    键盘  a=Passive   b=FixStand   c=Velocity   d=Zx
@@ -29,8 +31,7 @@
 #
 #  配套仿真（与组员对齐）：
 #    scene : src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml
-#            （= 组员 climb/scene_climb_v2.xml，内含训练箱体；启动用 -o none，
-#              不要再用 -o zx，否则会叠加一个旧箱体）
+#            （= 组员 climb/scene_climb_v2.xml，内含训练箱体；不需要再选障碍物）
 #    pose  : --init-pose simulate/init_pose_llp.yaml（训练默认 q0）
 #    depth : --depth-stream zx
 #    timing: --start-state Zx --sim-time-sync（仿真时钟 50 Hz；策略首步种子 q0）
@@ -40,19 +41,21 @@
 #            5 ms sync PD 对组员 Velocity 是主要抖动源；组员 Velocity/Zx/Recovery 显式
 #            scene（5ms pyra + 1kHz async）。我们自己的 Llp/Php/G1Depth/custom 在各自 config
 #            中**显式** plant_mode: training（5ms elliptic/impratio10 + 5ms sync explicit PD；
-#            helper/training 口径）。CtrlFSM 默认已恢复为 scene；默认 ./unitree_mujoco 走本配置。
+#            helper/training 口径）。CtrlFSM 默认已恢复为 scene；默认 simulate/config.yaml
+#            是 LLP 基线，跑 Zx 需按下面的说明切到 climb 场景。
 #            PD 频率按策略：mode2 组员 async，mode1 自有 sync；--sync-pd/--async-pd 仅 A/B。
 #
-#    cd simulate/build && ./unitree_mujoco -o none --headless \
+#    先把 simulate/config.yaml 的 robot_scene 改为 scene_climb_v2_zx.xml、
+#    obstacle 改为 none、depth_stream 改为 zx（默认是 LLP 基线），然后：
+#    cd simulate/build && ./unitree_mujoco --headless \
 #        --init-pose ../init_pose_llp.yaml --depth-stream zx
-#    默认 simulate/config.yaml 已恢复为 zx 场景（scene_climb_v2_zx/obstacle none/depth zx），
-#    所以默认 ./unitree_mujoco 选项即可跑 zx；LLP/D50/D51 请显式覆盖场景并选 training。
+#    已不再提供 -o 障碍物命令行选择。
 #    cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_zx.yaml \
 #        --start-state Zx --sim-time-sync
 #
 #    手动等价启动：sim 同样加 --init-pose ../init_pose_llp.yaml；控制器连上后
-#    **直接按 d**（键盘映射可跨状态直接进 Zx），不要先按 b —— b 是 C2 FixStand
-#    站姿，会把机器人带离 zx 训练 q0。等 sim 的 hold 释放后策略即开始。
+#    **直接按 d**（键盘映射可跨状态直接进 Zx）。FixStand 是固定 PD，不作为
+#    Zx 的起手验收；等 sim 的 hold 释放后策略即开始。
 # =====================================================================
 
 keyboard:
@@ -131,13 +134,10 @@ FSM:
     plant_mode: scene
     depth_shm: zx_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
     disable_depth: false       # true -> 喂全无效深度（A/B 测试用）
-    # 速度指令：
-    #   const : 恒定机体系指令（训练翻越环境恒为 [1,0,0]，sim2sim 复现用）
-    #   stick : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
-    command_mode: const
-    const_vx: 1.0
-    const_vy: 0.0
-    const_wz: 0.0
+    # 速度指令：stick = 键盘/摇杆，进入时归零（静止）；按 deploy.yaml commands 限幅。
+    # const 仅保留在代码里用于 sim2sim 复现，不再在本部署配置中使用。
+    command_mode: stick
+    # 姿态保护阈值见下。
     # 姿态保护阈值(rad)：倾角超限回 Passive；<=0 关闭。
     # 翻越时倾角可能较大，默认关闭；需要时设 1.6~2.0 并观察。
     bad_orientation_limit: 0

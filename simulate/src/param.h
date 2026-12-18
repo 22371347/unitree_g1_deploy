@@ -26,12 +26,12 @@ inline struct SimulationConfig
     int enable_elastic_band;
     int band_attached_link = 0;
 
-    // ---- obstacle preset (runtime, see src/obstacle.h) ----
+    // ---- obstacle preset (configured in simulate/config.yaml; no CLI selector) ----
     //   llp  : 0.4(x) x 5(y) x 0.355(z) m 长方体，近侧边距原点 obstacle_dist
     //          注：训练场景里是 0.6 m 高的箱体、箱心 z=0.055（下埋 0.245 m），
     //          露出地面 0.355 m；与“0.355 m 高、底面贴地”几何完全等价
     //   php  : php_field_terrain.xml（实验室实测地形）
-    //   none : 只留平地
+    //   none : 只留平地（Zx 场景的训练箱体在 scene_climb_v2_zx.xml 自身里）
     std::string obstacle = "llp";
     double obstacle_dist = 3.0;      // near-edge distance from origin (m)
     double obstacle_thick = 0.4;     // x size (m)
@@ -40,7 +40,7 @@ inline struct SimulationConfig
     double obstacle_y = 0.0;         // box centre y (m)
     double obstacle_z = -1.0;        // box centre z (m); <0 = bottom on ground
 
-    // ---- PHP 越障箱（-o php；单块长方体 php_vault_box）----
+    // ---- PHP 越障箱（obstacle: php；单块长方体 php_vault_box）----
     //   默认：高 0.586 × 沿前进方向宽 0.704 × 横向长 1.482 m
     double php_box_thick = 0.704;    // x size (m)
     double php_box_length = 1.482;   // y size (m) = 横向长
@@ -48,15 +48,6 @@ inline struct SimulationConfig
     double php_box_y = 0.0;          // box centre y (m)
     double php_box_z = -1.0;         // box centre z (m); <0 = bottom on ground
 
-    // ---- zx 越障箱（-o zx；治骁 depth_ppo_30000 训练口径）----
-    //   README §7：横向宽约 1.044 m、沿行进方向厚约 0.713 m、顶面距地 0.586 m；
-    //   “可从骨盆距前侧约 1.99 m、正对箱体的场景开始，以 [1,0,0] 复现训练指令”。
-    double zx_box_dist = 1.99;       // near-edge distance from origin (m)
-    double zx_box_thick = 0.713;     // x size (m) = 沿行进方向厚
-    double zx_box_length = 1.044;    // y size (m) = 横向宽
-    double zx_box_height = 0.586;    // z size (m) = 露出地面高
-    double zx_box_y = 0.0;           // box centre y (m)
-    double zx_box_z = -1.0;          // box centre z (m); <0 = bottom on ground
 
     // ---- zx depth training-parity options ----
     // The zx stream is rendered through the training depth proxy (848x480
@@ -121,12 +112,6 @@ inline struct SimulationConfig
             if (cfg["php_box_height"]) php_box_height = cfg["php_box_height"].as<double>();
             if (cfg["php_box_y"]) php_box_y = cfg["php_box_y"].as<double>();
             if (cfg["php_box_z"]) php_box_z = cfg["php_box_z"].as<double>();
-            if (cfg["zx_box_dist"]) zx_box_dist = cfg["zx_box_dist"].as<double>();
-            if (cfg["zx_box_thick"]) zx_box_thick = cfg["zx_box_thick"].as<double>();
-            if (cfg["zx_box_length"]) zx_box_length = cfg["zx_box_length"].as<double>();
-            if (cfg["zx_box_height"]) zx_box_height = cfg["zx_box_height"].as<double>();
-            if (cfg["zx_box_y"]) zx_box_y = cfg["zx_box_y"].as<double>();
-            if (cfg["zx_box_z"]) zx_box_z = cfg["zx_box_z"].as<double>();
             if (cfg["zx_depth_delay_ms"]) zx_depth_delay_ms = cfg["zx_depth_delay_ms"].as<double>();
             if (cfg["depth_stream"]) depth_stream = cfg["depth_stream"].as<std::string>();
         }
@@ -151,7 +136,6 @@ inline po::variables_map helper(int argc, char** argv)
         ("network,n", po::value<std::string>(&config.interface), "DDS network interface; -n eth0")
         ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
         ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
-        ("obstacle,o", po::value<std::string>(&config.obstacle), "Obstacle preset: llp | llp_train | php | zx | none; -o php")
         ("obstacle-dist", po::value<double>(&config.obstacle_dist), "Obstacle near-edge distance from origin (m); --obstacle-dist 3.0")
         ("obstacle-thick", po::value<double>(&config.obstacle_thick), "LLP box thickness (x, m); --obstacle-thick 0.4")
         ("obstacle-length", po::value<double>(&config.obstacle_length), "LLP box length (y, m); --obstacle-length 5.0")
@@ -163,12 +147,6 @@ inline po::variables_map helper(int argc, char** argv)
         ("php-box-height", po::value<double>(&config.php_box_height), "PHP box size z (m); --php-box-height 0.586")
         ("php-box-y", po::value<double>(&config.php_box_y), "PHP box centre y (m)")
         ("php-box-z", po::value<double>(&config.php_box_z), "PHP box centre z (m), <0 = bottom on ground")
-        ("zx-box-dist", po::value<double>(&config.zx_box_dist), "zx box near-edge distance from origin (m); default 1.99")
-        ("zx-box-thick", po::value<double>(&config.zx_box_thick), "zx box size x (m); default 0.713")
-        ("zx-box-length", po::value<double>(&config.zx_box_length), "zx box size y (m); default 1.044")
-        ("zx-box-height", po::value<double>(&config.zx_box_height), "zx box size z (m); default 0.586")
-        ("zx-box-y", po::value<double>(&config.zx_box_y), "zx box centre y (m)")
-        ("zx-box-z", po::value<double>(&config.zx_box_z), "zx box centre z (m), <0 = bottom on ground")
         ("zx-depth-delay-ms", po::value<double>(&config.zx_depth_delay_ms), "zx depth publish delay (ms); default 20 = training Play delay, 0 = no extra delay")
         ("init-pose", po::value<std::string>(&config.init_pose_file), "initial pose YAML (root_pos + 29 joint values)")
         ("trace", po::value<std::string>(&config.trace_file), "write robot state CSV trace to this path")

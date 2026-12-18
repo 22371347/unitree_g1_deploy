@@ -1,6 +1,6 @@
 # =====================================================================
 #  LLP 深度学生策略预设 (config_llp.yaml)
-#  启动(仿真): ./unitree_mujoco -o llp_train && ./g1_ctrl -n lo -c config_llp.yaml
+#  启动(仿真): 先把 simulate/config.yaml 设为 obstacle: llp_train，再 ./unitree_mujoco && ./g1_ctrl -n lo -c config_llp.yaml
 #  启动(实机): ./g1_ctrl -c config_llp.yaml
 #  [2026-12-18 zx 基线 / LLP 方向]
 #  组员 Velocity/Zx/Recovery 显式 scene（5 ms implicitfast + pyramidal/impratio1 + 1kHz async）；
@@ -35,8 +35,8 @@
 #     policy_d50_10000.onnx.bak 仍是同一 D50 协议。本预设的 world_x / pass_x 是 C2 旧口径，
 #     不是 D51/D50 评测口径；不要用本预设判断 D51/D50。
 #  本预设的 Llp 用 command_mode: world_x（自动向世界 +X 前进 + 航向纠偏），
-#  **方向键/摇杆不参与**，且 box_near_x/pass_x 按 `-o llp_train` 填写。
-#  若用 `-o llp`（近边 3.0 m），请同时把 box_near_x 改 3.0、pass_x 改 3.9。
+#  **方向键/摇杆不参与**，且 box_near_x/pass_x 按 `simulate/config.yaml obstacle: llp_train` 填写。
+#  若用 `obstacle: llp`（近边 3.0 m），请同时把 box_near_x 改 3.0、pass_x 改 3.9。
 #
 #  LLP 策略相关资产：
 #   (1) 单 ONNX：config/policy/llp/exported/policy.onnx
@@ -144,8 +144,8 @@ FSM:
     #           并叠加航向纠偏 wz = clamp(-yaw_k*yaw, ±yaw_wz_clamp)，
     #           距障碍近边 < yaw_d_gate 后在 yaw_band 内线性关掉（翻越段不纠偏），
     #           机器人 x > pass_x 后指令归零。
-    # ⚠️ world_x 的 box_near_x / pass_x 按 `./unitree_mujoco -o llp_train` 预设填写；
-    #    若用 `-o llp`（近边 3.0 m）请改成 box_near_x: 3.0 / pass_x: 3.9。
+    # ⚠️ world_x 的 box_near_x / pass_x 按 `simulate/config.yaml obstacle: llp_train` 填写；
+    #    若用 `obstacle: llp`（近边 3.0 m）请改成 box_near_x: 3.0 / pass_x: 3.9。
     command_mode: world_x
     world_x_vx: 1.0
     yaw_k: 0.8
