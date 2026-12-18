@@ -107,6 +107,7 @@ FSM:
 
   # ---- 公共速度控制策略 ----
   Velocity:
+    plant_mode: scene  # 与组员 Velocity 一致：5ms pyra + 1kHz async；mode 1 的 5ms sync/elliptic 曾造成明显抖动
     transitions:
       Passive: LT + B.on_pressed
       FixStand: LT + up.on_pressed
