@@ -3,6 +3,19 @@
 #  仿真: ./g1_ctrl -n lo -c config_d50_vault.yaml
 #  （配 ./unitree_mujoco -o llp_train + simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml）
 #  实机: ./g1_ctrl -c config_d50_vault.yaml
+#  [2026-12-18 zx 基线 / LLP 方向]
+#  非 Passive/FixStand 策略状态现在默认 plant_mode: scene（5 ms implicitfast + pyramidal/impratio1
+#  + 1 kHz 异步显式 PD）。不要再给策略测试加 --sync-pd：它会把 PD 强制回 5 ms 同步，
+#  zx/Velocity 的 A/B 已证明该路径会有明显抖动/不稳。策略测试统一加 --sim-time-sync，
+#  起手用训练 q0：--init-pose simulate/init_pose_llp.yaml（不要用 FixStand/C2 站姿起手）。
+#
+#  LLP 自身的训练契约（policy/llp/params/deploy_spec.json）：
+#    深度 = 直接 64x48、fovy 70、fx=fy=34.2756、max 5 m、30 Hz；不是 zx 的 848x480 代理重采样。
+#    训练深度延迟 2~3 帧（range/scale/dropout 噪声另计）；当前 config 的 depth_delay_frames:0 /
+#    depth_noise:false 是 A/B 调试值，不是训练口径。先对齐 plant/起手/时钟，再依次测试 delay=2/3
+#    和 noise。当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
+#    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
+#    exported/deploy.json 已是 D51 契约；params/deploy_spec.json 仍是 C2_8000，需刷新。
 # =====================================================================
 #  本预设近似 D50 的 vault 命令：constant + body(vx,vy=0) + A_YAW=0.8。
 #  D50 完整命令已实现：vault constant/body+A_YAW → far_x+0.1（8.517）起 1 s ramp
@@ -10,10 +23,13 @@
 #  GATE_ON_PASS=1 时等 vault_box_passed）。2026-12-17 重测：2.5/3/4 m 仍倒；
 #  gate=0 的 2.5 m 也倒；缺 post-vault 是真实 bug，但补上后仍不足；剩余候选是
 #  显式 PD/plant/起点/bad_orientation。不要把单次 C++ 结果等同 81.5/73.4 统计。
+#  2026-12-18 zx 基线：旧结论来自 --sync-pd（5ms sync+elliptic）路径；该路径已被 zx/Velocity
+#  证明会引入明显抖动/不稳。请用默认 scene/async + --sim-time-sync 重测，再谈深度延迟/噪声。
 #  起点由 init_pose_llp_switch*.yaml 指定。
 #  D50 trueclean 的完整 81.5/73.4 不能由本预设单独评估（见 HANDOFF 报告 §11），
 #  本预设用于隔离“命令/坐标系 + 起点 + 箱”与“plant/执行器”的差距。
-#  当前 policy.onnx 为 D50 model_10000；若换回 C2，请用 config_llp.yaml（world_x）。
+#  当前 policy.onnx 为 D51 model_12000（20261217_170347）；D50 备份是 policy_d50_10000.onnx.bak；
+#  C2 备份是 policy_c2_8000.onnx.bak，若换回 C2 请用 config_llp.yaml（world_x）。
 # =====================================================================
 
 #  LLP 策略相关资产：

@@ -39,6 +39,8 @@
 #            Velocity 也设 plant_mode: scene（与组员 Velocity 一致）。A/B 证明：
 #            mode 1 的 5 ms sync PD + elliptic/impratio10 会造成明显抖动；
 #            async 1kHz + pyra/impratio1（scene）或原 2ms Euler（real）都平滑。
+#            2026-12-18 起所有非 Passive/FixStand 策略状态默认 scene（CtrlFSM）；
+#            Zx/Velocity 保留显式 scene 作为基线，plant_mode: training/real 仅用于 A/B。
 #
 #    cd simulate/build && ./unitree_mujoco -o none --headless \
 #        --init-pose ../init_pose_llp.yaml --depth-stream zx

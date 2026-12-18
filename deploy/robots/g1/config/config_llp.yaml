@@ -2,14 +2,26 @@
 #  LLP 深度学生策略预设 (config_llp.yaml)
 #  启动(仿真): ./unitree_mujoco -o llp_train && ./g1_ctrl -n lo -c config_llp.yaml
 #  启动(实机): ./g1_ctrl -c config_llp.yaml
+#  [2026-12-18 zx 基线 / LLP 方向]
+#  非 Passive/FixStand 策略状态现在默认 plant_mode: scene（5 ms implicitfast + pyramidal/impratio1
+#  + 1 kHz 异步显式 PD）。不要再给策略测试加 --sync-pd：它会把 PD 强制回 5 ms 同步，
+#  zx/Velocity 的 A/B 已证明该路径会有明显抖动/不稳。策略测试统一加 --sim-time-sync，
+#  起手用训练 q0：--init-pose simulate/init_pose_llp.yaml（不要用 FixStand/C2 站姿起手）。
+#
+#  LLP 自身的训练契约（policy/llp/params/deploy_spec.json）：
+#    深度 = 直接 64x48、fovy 70、fx=fy=34.2756、max 5 m、30 Hz；不是 zx 的 848x480 代理重采样。
+#    训练深度延迟 2~3 帧（range/scale/dropout 噪声另计）；当前 config 的 depth_delay_frames:0 /
+#    depth_noise:false 是 A/B 调试值，不是训练口径。先对齐 plant/起手/时钟，再依次测试 delay=2/3
+#    和 noise。当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
+#    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
+#    exported/deploy.json 已是 D51 契约；params/deploy_spec.json 仍是 C2_8000，需刷新。
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 越障策略(Llp, world_x)。
 #  默认 config.yaml / config_llp_loco.yaml 是同一 C2 策略的平地 stick 版本；
-#  ⚠️ D50 策略（当前 policy.onnx = D50 model_10000，hash 与 Isaac 导出一致）的训练/评测口径是
-#     UNIFIED_VAULT_CMD_MODE=constant + FRAME=body + A_YAW=0.8 + switch_dist 2.5/4.0，
-#     越障后切回 loco。本预设的 world_x / pass_x 是 C2 旧口径，**不是 D50 评测口径**；
-#     D50 的 81.5/73.4 不能直接用本预设复现，需先在 g1_deploy 增加 constant/body+A_YAW+
-#     switch/post-vault 路线（当前未实现）。
+#  ⚠️ 当前工作区 policy.onnx = D51 model_12000（run 20261217_170347）请用 config_d50_vault.yaml
+#     （已实现 constant/body+A_YAW → far_x+0.1 ramp → 随机 loco/post-vault）；D50 备份
+#     policy_d50_10000.onnx.bak 仍是同一 D50 协议。本预设的 world_x / pass_x 是 C2 旧口径，
+#     不是 D51/D50 评测口径；不要用本预设判断 D51/D50。
 #  本预设的 Llp 用 command_mode: world_x（自动向世界 +X 前进 + 航向纠偏），
 #  **方向键/摇杆不参与**，且 box_near_x/pass_x 按 `-o llp_train` 填写。
 #  若用 `-o llp`（近边 3.0 m），请同时把 box_near_x 改 3.0、pass_x 改 3.9。
