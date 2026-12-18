@@ -17,8 +17,9 @@
 #    该模型带 floor/vault_box friction 1.0/1.0。helper 稳定条件还需 deploy-sim plant：
 #    全局 armature=0.01 / damping=0.05 / frictionloss=0.2（--plant-deploy-sim）+ explicit PD。
 #    C++ 当前用 teammate 40-body model；D51 2.5m 的 scene/async、training/async、global armature、
-#    friction 1.0、sync 全部仍倒；下一步用 helper 31-body/merged-fixed-joint 模型与 C++ 逐步
-#    q/qd/tau/contact 对照，而不是继续改 policy/obs/action/深度。
+#    friction 1.0、sync 全部仍倒；**当前修正基线（5ms elliptic+async + training armature +
+#    scene friction1）更是 0.35s 即倒**。当前 LLP 不能当部署基线；下一步用 helper 31-body/
+#    merged-fixed-joint 模型与 C++ 逐步 q/qd/tau/contact 对照，而不是继续改 policy/obs/action/深度。
 #    当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
 #    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
 #    exported/deploy.json 已是 D51 契约；params/deploy_spec.json 仍是 C2_8000，需刷新。
