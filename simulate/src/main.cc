@@ -672,7 +672,15 @@ namespace
 
               // run single step, let next iteration deal with timing
               {
+                std::lock_guard<std::mutex> lock_mj(g_mj_mutex);
+                if (g_use_sync_pd.load() && g_bridge)
+                    g_bridge->ApplyLowCmd();
                 mj_step(m, d);
+                // Refresh sensordata after the step (team-sim parity). Without
+                // this the 1 kHz explicit-PD bridge reads q/dq from before the
+                // integration, adding one full 5 ms plant step of feedback lag.
+                if (!param::config.no_fwd_after_step)
+                    mj_forward(m, d);
               }
               stepped = true;
             }
@@ -719,6 +727,10 @@ namespace
                   if (g_use_sync_pd.load() && g_bridge)
                       g_bridge->ApplyLowCmd();
                   mj_step(m, d);
+                  // Refresh sensordata after the step (team-sim parity); the
+                  // 1 kHz explicit-PD bridge otherwise sees pre-integration q/dq.
+                  if (!param::config.no_fwd_after_step)
+                      mj_forward(m, d);
                 }
                 // Publish sim time immediately after every physics step so the
                 // controller's 50 Hz sim-time loop sees 5 ms granularity instead
@@ -939,13 +951,14 @@ int main(int argc, char **argv)
     param::config.init_pose_file =
         (proj_dir.parent_path() / "simulate" / "init_pose_fixstand.yaml").string();
   }
-  std::printf("[sim] depth_stream=%s hold_until_policy=%d hold_ready=%d pd_auto=%d force_sync=%d force_async=%d init_pose=%s\n",
+  std::printf("[sim] depth_stream=%s hold_until_policy=%d hold_ready=%d pd_auto=%d force_sync=%d force_async=%d fwd_after_step=%d init_pose=%s\n",
               param::config.depth_stream.c_str(),
               static_cast<int>(param::config.hold_until_policy),
               static_cast<int>(param::config.hold_until_policy_ready),
               static_cast<int>(param::config.pd_auto),
               static_cast<int>(param::config.force_sync),
               static_cast<int>(param::config.force_async),
+              static_cast<int>(!param::config.no_fwd_after_step),
               param::config.init_pose_file.c_str());
   std::fflush(stdout);
 

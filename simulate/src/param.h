@@ -83,6 +83,12 @@ inline struct SimulationConfig
     bool force_async = false;
     bool no_hold = false;
     bool no_velocity_guard = false;  // A/B: disable the teammate bridge's unilateral velocity guard
+    // Refresh MuJoCo sensors (sensordata) after every physics step.  The 1 kHz
+    // explicit-PD bridge reads sensordata; after mj_step it still describes the
+    // pre-integration state, so without this the PD feedback lags one full step
+    // (5 ms at the 5 ms plant).  The teammate simulator does the same refresh.
+    // Default on; --no-fwd-after-step keeps the old behaviour for A/B.
+    bool no_fwd_after_step = false;
     double policy_ready_settle_ms = 20.0;  // hold after first policy action is signalled
     int bridge_hz = 1000;  // simulated DDS/PD bridge rate (real robot firmware is 1 kHz)
 
@@ -176,6 +182,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("async-pd", po::bool_switch(&config.force_async), "force the asynchronous 1 kHz DDS bridge for all states")
         ("no-hold", po::bool_switch(&config.no_hold), "do not hold the robot at the initial pose while waiting for a controller")
         ("no-velocity-guard", po::bool_switch(&config.no_velocity_guard), "disable the teammate bridge speed guard (A/B)")
+        ("no-fwd-after-step", po::bool_switch(&config.no_fwd_after_step), "disable the post-step mj_forward sensor refresh (A/B; default: refresh enabled)")
         ("policy-ready-settle-ms", po::value<double>(&config.policy_ready_settle_ms), "hold this many ms after first policy action before releasing physics")
         ("bridge-hz", po::value<int>(&config.bridge_hz), "simulated DDS/PD bridge rate (Hz); default 1000")
     ;
