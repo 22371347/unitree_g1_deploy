@@ -3,7 +3,7 @@
 # 默认 CtrlFSM policy states = scene；自有 LLP/Php/G1Depth/custom 在各自 config 中显式 training。
 # 跑 LLP/D50/D51 时用对应 config 显式选择 training，并显式覆盖 scene/obstacle/--init-pose。
 robot: "g1"
-robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_rev1.xml"
+robot_scene: "src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml"
 #robot: "g1_23dof"
 #robot_scene: "src/assets/robots/unitree_g1/xmls/scene_g1_23dof.xml"
 #robot: "h1_2"
@@ -42,7 +42,7 @@ enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 #   none : 纯平地
 # 选择方式：-o/--obstacle 可覆盖本文件；尺寸/距离可用
 # --obstacle-dist/-thick/-length/-height 等命令行微调。
-obstacle: "llp"  # llp | llp_train | php | zx | none；Zx 专用场景改用 scene_climb_v2_zx.xml + none
+obstacle: "none"  # llp | llp_train | php | zx | g1depth | none；Zx 场景自身带 climb_box
 obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米（llp/php 共用）
 obstacle_thick: 0.4     # LLP 箱厚度 (x)
 obstacle_length: 5.0    # LLP 箱长度 (y)
@@ -75,6 +75,7 @@ zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
 
 # 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
 # all | llp | php | g1depth | zx，可逗号分隔。
-# 当前 config.yaml 是 LLp rev1 基线，默认只渲染 llp；Zx 仿真改 scene/depth 后
-# 显式 --depth-stream zx。
-depth_stream: "llp"
+# 当前 config.yaml 默认是 Zx 场景（scene_climb_v2_zx + depth zx）。
+# -o 预设会自动切换 scene/depth：llp → rev1/llp，php → scene_g1/php，
+# g1depth → scene_g1/g1depth，zx → Zx 场景/zx；none 保留当前场景/深度。
+depth_stream: "zx"

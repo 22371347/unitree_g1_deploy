@@ -151,7 +151,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("network,n", po::value<std::string>(&config.interface), "DDS network interface; -n eth0")
         ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
         ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
-        ("obstacle,o", po::value<std::string>(&config.obstacle), "Obstacle preset: llp | llp_train | php | zx | none; -o php")
+        ("obstacle,o", po::value<std::string>(&config.obstacle), "Obstacle/preset: llp | llp_train | php | zx | g1depth | none; selects the matching training scene/depth when -s/--depth-stream are not given")
         ("obstacle-dist", po::value<double>(&config.obstacle_dist), "Obstacle near-edge distance from origin (m); --obstacle-dist 3.0")
         ("obstacle-thick", po::value<double>(&config.obstacle_thick), "LLP box thickness (x, m); --obstacle-thick 0.4")
         ("obstacle-length", po::value<double>(&config.obstacle_length), "LLP box length (y, m); --obstacle-length 5.0")
@@ -201,7 +201,31 @@ inline po::variables_map helper(int argc, char** argv)
         config.hold_until_policy = false;
         config.hold_until_policy_ready = false;
     }
-    
+
+    // Preset -> scene/model/depth default.  The full-version scenes have
+    // different robot models and different depth cameras:
+    //   zx        : team climb scene (zx_depth, training proxy)
+    //   php       : original full-version scene (d435i_depth)
+    //   g1depth   : original scene (g1depth_camera)
+    //   llp/llp_train: training rev1 model (llp_depth)
+    // An explicit -s / --depth-stream always wins.
+    if (!vm.count("scene")) {
+        if (config.obstacle == "zx") {
+            config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml";
+        } else if (config.obstacle == "php" || config.obstacle == "g1depth") {
+            config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1.xml";
+        } else if (config.obstacle == "llp" || config.obstacle == "llp_train") {
+            config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1_rev1.xml";
+        }
+    }
+    if (!vm.count("depth-stream")) {
+        if (config.obstacle == "zx") config.depth_stream = "zx";
+        else if (config.obstacle == "php") config.depth_stream = "php";
+        else if (config.obstacle == "g1depth") config.depth_stream = "g1depth";
+        else if (config.obstacle == "llp" || config.obstacle == "llp_train") config.depth_stream = "llp";
+        // none: keep the scene's configured depth stream
+    }
+
     if (vm.count("help"))
     {
         std::cout << desc << std::endl;

@@ -305,20 +305,20 @@ cd deploy/robots/g1/build
 进入后可通过键盘 `a` `b` `c` `d` 切换四个状态进行观测
 （`a`=Passive，`b`=FixStand，`c`=Velocity，`d`=当前预设里的自定义策略）。
 
-> **默认仿真/默认配置（人工实测）**：`simulate/config.yaml` 默认只渲染 LLP 深度流、开一个
-> 视窗，机器人在 FixStand 位姿先保持；默认场景是 LLP 箱（平地测试把 `simulate/config.yaml`
-> 的 `obstacle` 设为 `none`）；`./g1_ctrl -n lo` 加载默认 `config.yaml`
-> （**LLP/C2 平地 loco**，`d` 进入 Llp），从 Passive 启动。按 `d` 会直接释放保持并进入
-> Llp；按 `b` 的 FixStand 固定 PD 可能倒，人工实测可手动重置（已确认这属正常现象）。
-> 方向键按**当前策略** `deploy.yaml` 的 `commands.base_velocity.ranges` 端点置位：
-> 例如 LLP 前进=1.0、后退=-0.5、横移=±1.0、转向=±1.57（Velocity 的横移上限是 0.5，转向是 1.0）。
-> 虚拟摇杆经 DDS/Axis 平滑会衰减，代码在注入端乘 2.5 饱和系数；策略 observation 再 clamp 到端点，
-> 所以最终 policy 命令就是 deploy 的端点。内部 raw 可能 >2，那不是速度超限。
+> **默认仿真（人工实测）**：`simulate/config.yaml` 默认是 **Zx 场景**（`scene_climb_v2_zx.xml` +
+> `obstacle none` + `depth_stream zx`），`./unitree_mujoco` 不传参数即可配合 `-c config_zx.yaml`。
+> 默认控制器 `config.yaml` 仍是 LLP/C2 平地 loco（`d` 进入 Llp），它需要 `-o llp`（或
+> `-o llp --obstacle-dist 20` 平地）。**`-o` 现在是预设置：同时切场景/模型/深度**（见下表）；
+> 不传 `-s`/`--depth-stream` 时由 `-o` 自动选；`-s`/`--depth-stream` 显式优先。
+> `-o` 必须和 `-c` 的 config 匹配：config_zx → 默认或 `-o zx`；config_llp → `-o llp_train`；
+> config_llp_loco 平地 → `-o llp --obstacle-dist 20`；config_php → `-o php`；
+> config_g1depth → `-o g1depth`。用 `-o llp` 跑 config_zx 会切到 rev1 场景/llp 深度，Zx 策略
+> 拿不到 zx_depth 会倒，这是预设不匹配，不是链路故障。
+> 机器人在 FixStand 位姿先保持；按 `b` 的 FixStand 固定 PD 可能倒（已确认属正常现象）。
+> 方向键按**当前策略** `deploy.yaml` 的 `commands.base_velocity.ranges` 端点置位；
+> 虚拟摇杆经 DDS/Axis 平滑会衰减，代码在注入端乘 2.5 饱和系数；策略 observation 再 clamp 到端点。
 > 按一次置位、再按一次归零（`z` 也归零）。
-> 其他预设：`-c config_php.yaml` / `-c config_g1depth.yaml` / `-c config_zx.yaml`，并给
-> `unitree_mujoco` 加 `--depth-stream php|g1depth|zx`；Zx 还需把 `simulate/config.yaml` 的
-> `robot_scene` 改为 `scene_climb_v2_zx.xml`、`obstacle` 改为 `none`；越障路线用 `-c config_llp.yaml`
-> （`world_x`，把 `simulate/config.yaml` 的 `obstacle` 设为 `llp_train`）。自动测试（agent）可加
+> 自动测试（agent）可加
 > `--headless --init-pose simulate/init_pose_llp.yaml --hold-until-policy --hold-until-policy-ready`
 > 和 `./g1_ctrl` 的 `--start-state Llp --cmd ...`；人工不需要这些复杂开关。
 
@@ -326,27 +326,29 @@ cd deploy/robots/g1/build
 > 上面的 `./g1_ctrl -n lo` 加载的是默认 `config.yaml`。若要跑某个预设（如 PHP），
 > 加上 `-c`：`./g1_ctrl -n lo -c config_php.yaml`。
 
-**障碍物选择**：场景里同时存在「PHP 实验室地形」和「LLP 越障箱」两套，`unitree_mujoco`
-按 `simulate/config.yaml` 的 `robot_scene` 和 `obstacle` 选择（另一套会被物理禁用且不参与
-深度渲染）；**`-o/--obstacle` 仍可在命令行覆盖该默认值**（llp | llp_train | php | zx | none）。
-对应关系：
+**`-o` 预设置（同时选场景/模型/深度/障碍物）**：全版本的场景各自带的深度相机不同：
+Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP/G1Depth 用 `scene_g1.xml`
+（d435i_depth / g1depth_camera）、LLP 用 `scene_g1_rev1.xml`（llp_depth）。`-o` 预设选择如下：
+不传 `-s`/`--depth-stream` 时自动应用；显式 `-s`/`--depth-stream` 优先。
 
-| 目的 | robot_scene | obstacle |
-|---|---|---|
-| LLP 通用箱 | `scene_g1_rev1.xml` | `llp` |
-| LLP 训练摆放 | `scene_g1_rev1.xml` | `llp_train` |
-| PHP 实验室地形 | `scene_g1_rev1.xml` | `php` |
-| 纯平地 | `scene_g1_rev1.xml` | `none` |
-| Zx 越障 | `scene_climb_v2_zx.xml` | `none`（箱体在场景自身） |
+| `-o`（或默认） | robot_scene | depth_stream | 障碍物 |
+|---|---|---|---|
+| 默认（simulate/config.yaml） | `scene_climb_v2_zx.xml` | `zx` | none（Zx 场景自带 climb_box） |
+| `zx` | `scene_climb_v2_zx.xml` | `zx` | none（场景自带） |
+| `llp` | `scene_g1_rev1.xml` | `llp` | LLP 通用箱 |
+| `llp_train` | `scene_g1_rev1.xml` | `llp` | LLP 训练摆放 |
+| `php` | `scene_g1.xml` | `php` | PHP 实验室地形 |
+| `g1depth` | `scene_g1.xml` | `g1depth` | PHP 实验室地形 |
+| `none` | 保持当前场景 | 保持当前深度 | 关掉运行期障碍物 |
 
 ```bash
 cd simulate/build
-./unitree_mujoco                                         # 按 simulate/config.yaml（现默认 LLP 箱）
-./unitree_mujoco -o llp                                   # 覆盖为 LLP 通用箱（近边 3.0 m）
-./unitree_mujoco -o php                                   # 覆盖为 PHP 实验室地形
-./unitree_mujoco -o none                                  # 覆盖为纯平地
-./unitree_mujoco -o llp --obstacle-dist 20.0               # 近侧边距机器人原点 4.0 m
-./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length 5.0 --obstacle-height 0.355
+./unitree_mujoco                                         # 默认 Zx 场景/深度，配 config_zx
+./unitree_mujoco -o llp                                   # LLP rev1 场景 + llp 深度（近边 3.0 m）
+./unitree_mujoco -o llp --obstacle-dist 20.0               # LLP 平地（箱体放远）
+./unitree_mujoco -o llp_train                              # LLP 训练箱（rev1）
+./unitree_mujoco -o php                                   # PHP 场景 + d435i_depth
+./unitree_mujoco -o g1depth                               # G1Depth 场景 + g1depth_camera
 ```
 
 - `--obstacle-dist` 指的是**近侧边**到机器人原点（世界 `x=0`）的距离；箱体中心会放在
@@ -643,14 +645,15 @@ PHP的按键为R1+Y
 - [mujoco_warp](https://github.com/google-deepmind/mujoco_warp.git): 提供 GPU 加速渲染与仿真接口。
 - [mujoco](https://github.com/google-deepmind/mujoco.git): 提供强大仿真功能。
 
-终端1：
+终端1（默认 Zx 场景/深度）：
 cd ~/g1_ws/unitree_rl_mjlab/simulate/build
-./unitree_mujoco
-终端1带障碍物（先在 simulate/config.yaml 设 obstacle: llp）：
-./unitree_mujoco --obstacle-dist 20.0
-终端2：
+./unitree_mujoco --init-pose ../init_pose_llp.yaml
+终端1（LLP 平地，切 rev1 场景 + llp 深度，箱体放远）：
+./unitree_mujoco -o llp --obstacle-dist 20.0 --init-pose ../init_pose_llp.yaml
+终端2（与终端1 的 preset 匹配）：
 cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
-./g1_ctrl -n lo
+./g1_ctrl -n lo -c config_zx.yaml        # 默认 Zx 场景时
+# 或：./g1_ctrl -n lo -c config_llp_loco.yaml   # -o llp --obstacle-dist 20 时
 终端3深度：
 cd ~/g1_ws/unitree_rl_mjlab
 python3 scripts/llp_depth_viewer.py

@@ -5,7 +5,7 @@
 //
 // 场景里同时存在两套障碍物，启动时按 `--obstacle` 二选一（另一套被物理禁用
 // + 隐藏），避免同时挡路：
-//   · "php" : <include file="php_field_terrain.xml"/> 的实验室实测地形
+//   · "php"/"g1depth" : <include file="php_field_terrain.xml"/> 的实验室实测地形
 //             （被 scene_g1.xml 的 anchor body "php_field_anchor" 包住）
 //   · "llp" : worldbody 下的单块长方体 "llp_vault_box"
 //             默认 0.4(x 厚) × 5(y 长) × 0.355(z 露出地面的有效高)，近侧边距原点 3.0 m
@@ -127,7 +127,7 @@ inline void Apply(mjModel* m)
                         c.obstacle_thick, c.obstacle_length, c.obstacle_height, top,
                         c.obstacle_y, c.obstacle_dist);
         }
-    } else if (type == "php") {
+    } else if (type == "php" || type == "g1depth") {
         EnableGeom(m, box, false);
         EnableBodyGeoms(m, "php_field_anchor", true);
         // 单块越障箱（php_obstacle_box.xml）：默认 0.704(x) × 1.482(y) × 0.586(z)
@@ -159,7 +159,7 @@ inline void Apply(mjModel* m)
         EnableBodyGeoms(m, "php_field_anchor", false);
         std::printf("[obstacle] all obstacles disabled (flat ground)\n");
     } else {
-        std::printf("[obstacle] WARNING: unknown obstacle '%s' (use llp|llp_train|php|zx|none); "
+        std::printf("[obstacle] WARNING: unknown obstacle '%s' (use llp|llp_train|php|zx|g1depth|none); "
                     "falling back to 'llp'\n", type.c_str());
         EnableBodyGeoms(m, "php_field_anchor", false);
         PlaceLlpBox(m, c.obstacle_dist, c.obstacle_thick, c.obstacle_length,

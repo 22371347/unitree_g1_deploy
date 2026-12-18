@@ -1,6 +1,6 @@
 # =====================================================================
 #  治骁 depth_ppo_30000 越障策略预设 (config_zx.yaml)
-#  启动(仿真): 先把 simulate/config.yaml 改为 scene_climb_v2_zx.xml / obstacle none / depth_stream zx
+#  启动(仿真): 默认 simulate/config.yaml 即 scene_climb_v2_zx / obstacle none / depth zx（也可 -o zx）
 #  启动(实机): ./g1_ctrl -c config_zx.yaml
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + 治骁越障策略(Zx)
@@ -43,15 +43,15 @@
 #            scene（5ms pyra + 1kHz async）。我们自己的 Llp/Php/G1Depth/custom 在各自 config
 #            中**显式** plant_mode: training（5ms elliptic/impratio10 + 5ms sync explicit PD；
 #            helper/training 口径）。CtrlFSM 默认已恢复为 scene；默认 simulate/config.yaml
-#            是 LLP 基线，跑 Zx 需按下面的说明切到 climb 场景。
+#            已是 Zx 场景（scene_climb_v2_zx/obstacle none/depth zx）。
 #            PD 频率按策略：mode2 组员 async，mode1 自有 sync；--sync-pd/--async-pd 仅 A/B。
 #
-#    先把 simulate/config.yaml 的 robot_scene 改为 scene_climb_v2_zx.xml、
-#    obstacle 改为 none、depth_stream 改为 zx（默认是 LLP 基线），然后：
+#    默认已是 Zx 场景/深度，直接：
 #    cd simulate/build && ./unitree_mujoco --headless \
-#        --init-pose ../init_pose_llp.yaml --depth-stream zx
-#    也可加 -o none（专用 Zx 场景无 llp/php geom，任何 -o 都不会叠加旧箱体）；
-#    只有 scene_g1_rev1 + `-o zx` 才会叠加运行期 Zx 箱体。
+#        --init-pose ../init_pose_llp.yaml
+#    `-o` 现在是预设置：-o zx（或默认）→ Zx 场景/zx；-o llp/llp_train → rev1/llp；
+#    -o php → scene_g1/php；-o g1depth → scene_g1/g1depth；-o none 保留当前场景/深度。
+#    `-o` 必须和控制器 config 匹配（config_zx 用默认/`-o zx`，不要用 `-o llp` 跑 Zx）。
 #    cd deploy/robots/g1/build && ./g1_ctrl -n lo -c config_zx.yaml \
 #        --start-state Zx --sim-time-sync
 #

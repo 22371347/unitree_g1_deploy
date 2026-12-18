@@ -4,7 +4,7 @@
 #        friction 1.0 + 5ms elliptic + sync explicit PD 复现 D51 no-post 2.5m。
 #  场景/起手（显式）：
 #    ./simulate/build/unitree_mujoco -s /home/buaa/g1_deploy/src/assets/robots/unitree_g1/xmls/g1_29dof_llp_helper.xml \
-#      simulate/config.yaml obstacle: none，--depth-stream llp --init-pose simulate/init_pose_llp_helper_2p5.yaml --headless
+#      -o none（保留显式 -s 场景），--depth-stream llp --init-pose simulate/init_pose_llp_helper_2p5.yaml --headless
 #    ./deploy/robots/g1/build/g1_ctrl -n lo -c config_llp_helper_test.yaml \
 #      --start-state Llp --sim-time-sync --duration 12
 #  该 helper 资产自带 vault_box(1.7,0.5) / floor friction 1.0；box_near_x=1.5、
@@ -15,7 +15,7 @@
 # =====================================================================
 #  D50 越障诊断预设 (config_d50_vault.yaml)
 #  仿真: ./g1_ctrl -n lo -c config_d50_vault.yaml
-#  （配 simulate/config.yaml obstacle: llp_train + simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml）
+#  （配 -o llp_train + simulate/init_pose_llp_switch{2p5,3p0,4p0}.yaml）
 #  实机: ./g1_ctrl -c config_d50_vault.yaml
 #  [2026-12-18 zx 基线 / LLP 方向]
 #  组员 Velocity/Zx/Recovery 显式 scene（5 ms implicitfast + pyramidal/impratio1 + 1kHz async）；

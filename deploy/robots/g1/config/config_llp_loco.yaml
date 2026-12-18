@@ -1,9 +1,11 @@
 # =====================================================================
 #  LLP/C2 平地 loco 预设 (config_llp_loco.yaml)
-#  启动(仿真): ./g1_ctrl -n lo -c config_llp_loco.yaml
+#  启动(仿真): ./unitree_mujoco -o llp --obstacle-dist 20 --headless --init-pose ../init_pose_llp.yaml \
+#              && ./g1_ctrl -n lo -c config_llp_loco.yaml
 #  启动(实机): ./g1_ctrl -c config_llp_loco.yaml
 #
 #  与 config_llp.yaml 的区别：command_mode = stick（摇杆/键盘），用于平地站立/移动。
+#  `-o llp` 现在同时选 rev1 场景 + llp 深度；`--obstacle-dist 20` 把箱体放远，等于平地。
 #  config_llp.yaml 的 world_x（恒定向世界 +X + 航向纠偏）是越障训练轨迹，不是平地 loco。
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + LLP 平地 loco 策略(Llp, stick)。
@@ -114,7 +116,7 @@ FSM:
     #           并叠加航向纠偏 wz = clamp(-yaw_k*yaw, ±yaw_wz_clamp)，
     #           距障碍近边 < yaw_d_gate 后在 yaw_band 内线性关掉（翻越段不纠偏），
     #           机器人 x > pass_x 后指令归零。
-    # ⚠️ world_x 的 box_near_x / pass_x 按 `simulate/config.yaml obstacle: llp_train` 填写；
+    # ⚠️ world_x 的 box_near_x / pass_x 按 `-o llp_train` 填写；
     #    若用 `obstacle: llp`（近边 3.0 m）请改成 box_near_x: 3.0 / pass_x: 3.9。
     command_mode: stick
     world_x_vx: 1.0

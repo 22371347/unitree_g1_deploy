@@ -1,6 +1,6 @@
 # =====================================================================
 #  PHP 感知跑酷策略预设 (config_php.yaml)
-#  启动(仿真): ./g1_ctrl -n lo -c config_php.yaml
+#  启动(仿真): ./unitree_mujoco -o php && ./g1_ctrl -n lo -c config_php.yaml
 #  启动(实机): ./g1_ctrl -c config_php.yaml
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + PHP 感知跑酷(Php)

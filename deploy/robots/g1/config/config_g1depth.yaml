@@ -1,6 +1,6 @@
 # =====================================================================
 #  G1Depth 策略预设 (config_g1depth.yaml)
-#  启动(仿真): ./g1_ctrl -n lo -c config_g1depth.yaml
+#  启动(仿真): ./unitree_mujoco -o g1depth && ./g1_ctrl -n lo -c config_g1depth.yaml
 #  启动(实机): ./g1_ctrl -c config_g1depth.yaml
 # =====================================================================
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + G1Depth 感知策略
