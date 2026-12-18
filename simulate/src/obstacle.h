@@ -3,8 +3,8 @@
 // ---------------------------------------------------------------------------
 // 运行时障碍物配置（unitree_mujoco）
 //
-// 场景里同时存在两套障碍物，按 simulate/config.yaml 的 obstacle 字段二选一
-// （另一套被物理禁用 + 隐藏），避免同时挡路；不提供命令行选择：
+// 场景里同时存在两套障碍物，启动时按 `--obstacle` 二选一（另一套被物理禁用
+// + 隐藏），避免同时挡路：
 //   · "php" : <include file="php_field_terrain.xml"/> 的实验室实测地形
 //             （被 scene_g1.xml 的 anchor body "php_field_anchor" 包住）
 //   · "llp" : worldbody 下的单块长方体 "llp_vault_box"
@@ -12,8 +12,10 @@
 //             （训练里是 0.6 m 高、箱心 z=0.055 下埋 0.245 m，露出部分 0.355 m，等价）
 //   · "none": 两套都不启用（纯平地）
 //
-// 参数来源：simulate/config.yaml 的 obstacle 段（obstacle: llp|llp_train|php|none）；
-// 尺寸/距离还可用 --obstacle-dist/-thick/-length/-height 等命令行微调。
+// 参数来源：simulate/config.yaml 的 obstacle 段，可被命令行覆盖：
+//   -o/--obstacle            llp | php | none
+//   --obstacle-dist          near-edge 到原点（世界 x=0）的距离，米
+//   --obstacle-thick/-length/-height   盒子尺寸（米）
 //
 // 实现方式：直接改 mjModel 的 geom 字段（编译后的模型可改写），
 // 因此不需要为每种障碍生成一份 XML。
@@ -97,8 +99,7 @@ inline void Apply(mjModel* m)
     const int box = mj_name2id(m, mjOBJ_GEOM, "llp_vault_box");
     const int php = mj_name2id(m, mjOBJ_BODY, "php_field_anchor");
     if (box < 0 && php < 0) {
-        // Scene carries its own obstacle (e.g. scene_climb_v2_zx.xml climb_box);
-        // nothing to toggle here.
+        // Scene carries its own obstacle (e.g. scene_climb_v2_zx.xml climb_box).
         return;
     }
 
@@ -138,12 +139,27 @@ inline void Apply(mjModel* m)
                     " top z=%.3f m, centre y=%.3f, near edge @ x=%.3f m\n",
                     c.php_box_thick, c.php_box_length, c.php_box_height, top,
                     c.php_box_y, c.obstacle_dist);
+    } else if (type == "zx") {
+        EnableGeom(m, box, false);
+        EnableBodyGeoms(m, "php_field_anchor", true);
+        // 治骁 depth_ppo_30000 训练越障箱：
+        //   README §7：横向宽 1.044 m、沿行进方向厚 0.713 m、顶面距地 0.586 m；
+        //   训练箱体总高 0.66 m，箱底埋入地面（露出 0.586 m，等价于底面贴地高 0.586）。
+        //   起点建议：骨盆距前侧约 1.99 m、正对箱体，指令 [1,0,0]。
+        PlaceBox(m, "php_vault_box", c.zx_box_dist, c.zx_box_thick, c.zx_box_length,
+                 c.zx_box_height, c.zx_box_y, c.zx_box_z);
+        const double top = (c.zx_box_z >= 0.0 ? c.zx_box_z : 0.5 * c.zx_box_height)
+                           + 0.5 * c.zx_box_height;
+        std::printf("[obstacle] zx vault box: %.3f(thick) x %.3f(long) x %.3f(high) m,"
+                    " top z=%.3f m, centre y=%.3f, near edge @ x=%.3f m\n",
+                    c.zx_box_thick, c.zx_box_length, c.zx_box_height, top,
+                    c.zx_box_y, c.zx_box_dist);
     } else if (type == "none") {
         EnableGeom(m, box, false);
         EnableBodyGeoms(m, "php_field_anchor", false);
         std::printf("[obstacle] all obstacles disabled (flat ground)\n");
     } else {
-        std::printf("[obstacle] WARNING: unknown obstacle '%s' (use llp|llp_train|php|none); "
+        std::printf("[obstacle] WARNING: unknown obstacle '%s' (use llp|llp_train|php|zx|none); "
                     "falling back to 'llp'\n", type.c_str());
         EnableBodyGeoms(m, "php_field_anchor", false);
         PlaceLlpBox(m, c.obstacle_dist, c.obstacle_thick, c.obstacle_length,

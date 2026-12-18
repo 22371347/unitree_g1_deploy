@@ -21,9 +21,10 @@
 #
 #  观测: zx_proprio(96, 已归一化) | zx_depth_feature(64) = 160（一次推理）
 #  动作: q_target = q0 + 1.0 * action
-#  指令: 进入时指令为零，由键盘/手柄/摇杆给出速度指令（command_mode: stick）。
-#        注意：该策略训练以翻越为主，零指令下仍会缓慢前进（不是 LLP 那种站稳）；
-#        需要真正静止请悬空/外接支撑，或另行实现 q0 保持。
+#  指令: 进入时指令为零，由键盘/手柄/摇杆控制（command_mode: stick）。
+#        注意：Zx 策略以翻越为主，零指令下仍会缓慢前进；q0 hold 已实测会倒，不能作为站立。
+#        需要先站稳时：按 c 进 Velocity（零指令可稳定站立，已验证），准备好后再按 d 进 Zx
+#        并给前进指令。hold_until_command 默认 false；仅作试验开关。
 #
 #  按键（Zx 用 id 4，键盘 d）：
 #    键盘  a=Passive   b=FixStand   c=Velocity   d=Zx
@@ -134,9 +135,12 @@ FSM:
     plant_mode: scene
     depth_shm: zx_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
     disable_depth: false       # true -> 喂全无效深度（A/B 测试用）
-    # 速度指令：stick = 键盘/摇杆，进入时归零（静止）；按 deploy.yaml commands 限幅。
+    # 速度指令：stick = 键盘/摇杆，进入时归零；按 deploy.yaml commands 限幅。
     # const 仅保留在代码里用于 sim2sim 复现，不再在本部署配置中使用。
     command_mode: stick
+    # 进入后是否先保持 q0 直到非零指令；实测 q0 hold 会倒，默认关闭。
+    # 站立请用 Velocity(c)；Zx 只负责越障。
+    hold_until_command: false
     # 姿态保护阈值见下。
     # 姿态保护阈值(rad)：倾角超限回 Passive；<=0 关闭。
     # 翻越时倾角可能较大，默认关闭；需要时设 1.6~2.0 并观察。

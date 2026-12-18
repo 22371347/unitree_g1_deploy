@@ -326,9 +326,10 @@ cd deploy/robots/g1/build
 > 上面的 `./g1_ctrl -n lo` 加载的是默认 `config.yaml`。若要跑某个预设（如 PHP），
 > 加上 `-c`：`./g1_ctrl -n lo -c config_php.yaml`。
 
-**障碍物选择（`simulate/config.yaml`，不再提供 `-o`）**：场景里同时存在「PHP 实验室地形」和
-「LLP 越障箱」两套，`unitree_mujoco` 按 `simulate/config.yaml` 的 `robot_scene` 和 `obstacle`
-选择（另一套会被物理禁用且不参与深度渲染）。对应关系：
+**障碍物选择**：场景里同时存在「PHP 实验室地形」和「LLP 越障箱」两套，`unitree_mujoco`
+按 `simulate/config.yaml` 的 `robot_scene` 和 `obstacle` 选择（另一套会被物理禁用且不参与
+深度渲染）；**`-o/--obstacle` 仍可在命令行覆盖该默认值**（llp | llp_train | php | zx | none）。
+对应关系：
 
 | 目的 | robot_scene | obstacle |
 |---|---|---|
@@ -341,8 +342,11 @@ cd deploy/robots/g1/build
 ```bash
 cd simulate/build
 ./unitree_mujoco                                         # 按 simulate/config.yaml（现默认 LLP 箱）
-./unitree_mujoco --obstacle-dist 20.0                     # obstacle 已设为 llp 时，近侧边改 4.0 m
-./unitree_mujoco --obstacle-thick 0.4 --obstacle-length 5.0 --obstacle-height 0.355
+./unitree_mujoco -o llp                                   # 覆盖为 LLP 通用箱（近边 3.0 m）
+./unitree_mujoco -o php                                   # 覆盖为 PHP 实验室地形
+./unitree_mujoco -o none                                  # 覆盖为纯平地
+./unitree_mujoco -o llp --obstacle-dist 20.0               # 近侧边距机器人原点 4.0 m
+./unitree_mujoco -o llp --obstacle-thick 0.4 --obstacle-length 5.0 --obstacle-height 0.355
 ```
 
 - `--obstacle-dist` 指的是**近侧边**到机器人原点（世界 `x=0`）的距离；箱体中心会放在

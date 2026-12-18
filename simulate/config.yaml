@@ -25,7 +25,7 @@ print_scene_information: 1 # Print link, joint and sensors information of robot
 
 enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 
-# ---- 障碍物（由本文件 obstacle 字段选择；不再提供 -o/--obstacle 命令行）----
+# ---- 障碍物（本文件 obstacle 为默认，命令行 -o/--obstacle 可覆盖）----
 #   llp  : 0.4(厚x) × 5(长y) × 0.355(高z，露出地面) m 长方体，近侧边距原点
 #          obstacle_dist
 #          训练场景里是 0.6 m 高的箱体、箱心 z=0.055（下埋 0.245 m），露出地
@@ -37,10 +37,12 @@ enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 #          0.704(厚x) × 1.482(横向长y) × 0.586(高z) m，近侧边距原点 obstacle_dist
 #          （原 79-box 实验室实测地形保留在 php_field_terrain.xml，回退时改
 #           scene_g1.xml 的 include 即可）
+#   zx   : 治骁 depth_ppo_30000 越障箱（近边 1.99 m、0.713×1.044×0.586 m；
+#          仅用于 scene_g1/rev1 场景；专门的 scene_climb_v2_zx.xml 自身已带 climb_box）
 #   none : 纯平地
-# 选择方式：改本文件的 obstacle 字段 / robot_scene；尺寸/距离仍可用
+# 选择方式：-o/--obstacle 可覆盖本文件；尺寸/距离可用
 # --obstacle-dist/-thick/-length/-height 等命令行微调。
-obstacle: "llp"  # llp | llp_train | php | none；Zx 场景改用 scene_climb_v2_zx.xml + obstacle none
+obstacle: "llp"  # llp | llp_train | php | zx | none；Zx 专用场景改用 scene_climb_v2_zx.xml + none
 obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米（llp/php 共用）
 obstacle_thick: 0.4     # LLP 箱厚度 (x)
 obstacle_length: 5.0    # LLP 箱长度 (y)
@@ -48,7 +50,7 @@ obstacle_height: 0.355  # LLP 箱露出地面的有效高度 (z)
 obstacle_y: 0.0         # LLP 箱中心 y（左为正），米
 obstacle_z: -1.0        # LLP 箱中心 z；<0 = 底面贴地（等价于 0.5*height）
 
-# PHP 越障箱（obstacle: php；单块长方体 php_vault_box）
+# PHP 越障箱（-o php；单块长方体 php_vault_box）
 php_box_thick: 0.704    # 沿前进方向宽 (x)
 php_box_length: 1.482   # 横向长 (y)
 php_box_height: 0.586   # 高 (z)
@@ -61,11 +63,18 @@ php_box_z: -1.0         # 箱中心 z；<0 = 底面贴地
 # 0 = 无额外延迟；20 = 训练 Play 延迟（默认）
 zx_depth_delay_ms: 20.0
 
-# Zx 训练箱体在 scene_climb_v2_zx.xml 自身里（0.713 x 1.044 x 0.586 m），
-# 不再通过 obstacle 字段/命令行叠加。
+# Zx 运行期箱体（-o zx；仅用于 scene_g1/rev1；专用 Zx 场景自身已有 climb_box）
+#   README §7：横向宽约 1.044 m、沿行进方向厚约 0.713 m、顶面距地 0.586 m；
+#   起点建议骨盆距前侧约 1.99 m、正对箱体，指令 [1,0,0]。
+zx_box_dist: 1.99       # 近侧边距原点 (x)
+zx_box_thick: 0.713     # 沿行进方向厚 (x)
+zx_box_length: 1.044    # 横向宽 (y)
+zx_box_height: 0.586    # 露出地面高 (z)
+zx_box_y: 0.0           # 箱中心 y，米
+zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
 
 # 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
 # all | llp | php | g1depth | zx，可逗号分隔。
-# 当前 config.yaml 指向 zx 场景，默认只渲染 zx（训练代理 remap + 30 Hz + 20 ms）。
-# 做 LLP/D50 测试时恢复 config.yaml.bak_* 或显式 --depth-stream llp。
+# 当前 config.yaml 是 LLp rev1 基线，默认只渲染 llp；Zx 仿真改 scene/depth 后
+# 显式 --depth-stream zx。
 depth_stream: "llp"

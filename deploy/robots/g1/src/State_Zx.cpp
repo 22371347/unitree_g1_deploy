@@ -57,10 +57,18 @@ bool               g_norm_loaded = false;
 // 速度指令模式：false=stick（摇杆），true=const（训练翻越恒 [1,0,0]）
 bool  g_cmd_const = true;
 float g_cmd_vx = 1.0f, g_cmd_vy = 0.0f, g_cmd_wz = 0.0f;
+// 进入 Zx 后先保持 q0（原始 PD），直到收到非零速度指令才启动策略。
+// Zx 策略以翻越为主，零指令下仍会缓慢前进；stick 模式需要这个 hold 才能“进入时静止”。
+bool  g_hold_until_command = false;
+std::atomic<bool> g_zx_policy_started{false};
 
 // 当前实际速度指令（用于观测与调试日志，避免 stick 模式仍打印 const 值）
 void CurrentZxCommand(isaaclab::ManagerBasedRLEnv* env, float& vx, float& vy, float& wz)
 {
+    if (sim2real::diag.fixed_cmd) {
+        vx = sim2real::diag.cmd_vx; vy = sim2real::diag.cmd_vy; wz = sim2real::diag.cmd_wz;
+        return;
+    }
     if (g_cmd_const) {
         vx = g_cmd_vx; vy = g_cmd_vy; wz = g_cmd_wz;
         return;
@@ -321,6 +329,8 @@ State_Zx::State_Zx(int state_mode, std::string state_string)
     if (cfg["const_vx"]) g_cmd_vx = cfg["const_vx"].as<float>();
     if (cfg["const_vy"]) g_cmd_vy = cfg["const_vy"].as<float>();
     if (cfg["const_wz"]) g_cmd_wz = cfg["const_wz"].as<float>();
+    g_hold_until_command = cfg["hold_until_command"]
+        ? cfg["hold_until_command"].as<bool>() : false;
     if (g_cmd_const) {
         spdlog::info("[State_Zx] command_mode={} const=[{:.2f},{:.2f},{:.2f}] depth_shm={}",
                      cmd_mode, g_cmd_vx, g_cmd_vy, g_cmd_wz, g_shm_name);
@@ -402,14 +412,26 @@ void State_Zx::enter()
         }
     }
 
-    spdlog::info("[State_Zx] entered (depth shm '{}', cmd {}).",
-                 g_shm_name, g_cmd_const ? "const" : "stick");
+    // stick + hold_until_command: keep q0 until a non-zero command arrives.
+    g_zx_policy_started.store(g_cmd_const || !g_hold_until_command);
+    spdlog::info("[State_Zx] entered: depth shm '{}', cmd {}; {}",
+                 g_shm_name, g_cmd_const ? "const" : "stick",
+                 (g_cmd_const || !g_hold_until_command)
+                     ? "policy active"
+                     : "holding q0 until non-zero velocity command");
 
     policy_thread_running = true;
     policy_thread = std::thread([this] {
         using clock = std::chrono::high_resolution_clock;
         const std::chrono::duration<double> desiredDuration(env->step_dt);
         const auto dt = std::chrono::duration_cast<clock::duration>(desiredDuration);
+        // For stick mode, do not run the policy at all until the user commands a
+        // non-zero velocity.  The FSM run() keeps writing the seeded q0 target,
+        // so the robot stays at the Zx start pose instead of creeping forward.
+        while (policy_thread_running && !g_zx_policy_started.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!policy_thread_running) return;
         auto next = clock::now() + dt;
         const uint32_t step_ms = static_cast<uint32_t>(
             std::lround(env->step_dt * 1000.0));
@@ -472,13 +494,22 @@ void State_Zx::run()
         lowcmd->msg_.motor_cmd()[map[i]].q() = action[i];
     }
 
+    // Check the command every FSM tick (1 kHz).  While holding, the first
+    // non-zero command releases the policy thread.
+    float vx = 0.0f, vy = 0.0f, wz = 0.0f;
+    CurrentZxCommand(env.get(), vx, vy, wz);
+    if (!g_zx_policy_started.load() &&
+        (std::fabs(vx) > 1e-3f || std::fabs(vy) > 1e-3f || std::fabs(wz) > 1e-3f)) {
+        g_zx_policy_started.store(true);
+        spdlog::info("[State_Zx] non-zero command ({:.2f},{:.2f},{:.2f}) -> policy start",
+                     vx, vy, wz);
+    }
+
     static int dbg_cnt = 0;
     if ((++dbg_cnt % 100) == 0) {
         const auto& av = env->robot->data.root_ang_vel_b;
         float amax = 0.0f;
         for (float a : action) amax = std::max(amax, std::fabs(a));
-        float vx = 0.0f, vy = 0.0f, wz = 0.0f;
-        CurrentZxCommand(env.get(), vx, vy, wz);
         spdlog::info("[State_Zx] hz={:.1f} depth={} cmd=({:.2f},{:.2f},{:.2f}) | "
                      "|a|max={:.2f} angvel={:.2f} | depth min={:.2f} mean={:.2f} invalid={:.2f}",
                      g_policy_hz.load(), (g_depth_shm ? 1 : 0),
