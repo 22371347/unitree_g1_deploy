@@ -163,10 +163,15 @@ inline po::variables_map helper(int argc, char** argv)
          "optional controller CSV trace path")
         ("dump-obs", po::value<std::string>(&sim2real::diag.dump_obs_prefix)->default_value(""),
          "dump first policy observation/action to <prefix>_obs.bin and _action.bin")
+        ("dump-steps", po::value<int>(&sim2real::diag.dump_steps)->default_value(50),
+         "number of policy steps dumped by --dump-obs (obs/action/qtarget/depth)")
         ("zero-action", po::bool_switch(&sim2real::diag.zero_action),
          "ignore policy output and command q_default (plant/PD stand test)")
         ("sim-time-sync", po::bool_switch(&sim2real::diag.sim_time_sync),
          "step the policy on LowState tick (50 Hz sim time) instead of wall clock")
+        ("wait-fresh-lowstate", po::bool_switch(&sim2real::diag.wait_fresh_lowstate),
+         "with --sim-time-sync: also wait until LowState tick has reached the target tick "
+         "(avoid reading a stale async lowstate frame)")
         ;
 
     po::variables_map vm;

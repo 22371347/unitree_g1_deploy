@@ -146,7 +146,7 @@ public:
                          obs["obs"].size(), sim2real::diag.dump_obs_prefix);
         }
         if (!sim2real::diag.dump_obs_prefix.empty() &&
-            episode_length.load() <= 50 && obs.count("obs"))
+            episode_length.load() <= sim2real::diag.dump_steps && obs.count("obs"))
         {
             const std::string path =
                 sim2real::diag.dump_obs_prefix + "_obs_seq.bin";
@@ -179,7 +179,7 @@ public:
                     static_cast<std::streamsize>(action.size() * sizeof(float)));
         }
         if (!sim2real::diag.dump_obs_prefix.empty() &&
-            episode_length.load() <= 50)
+            episode_length.load() <= sim2real::diag.dump_steps)
         {
             const std::string path =
                 sim2real::diag.dump_obs_prefix + "_actions_seq.bin";
@@ -223,7 +223,7 @@ public:
 
         action_manager->process_action(action);
         if (!sim2real::diag.dump_obs_prefix.empty() &&
-            episode_length.load() <= 50)
+            episode_length.load() <= sim2real::diag.dump_steps)
         {
             const auto qtarget = action_manager->processed_actions();
             const std::string path =

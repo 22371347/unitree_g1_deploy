@@ -51,8 +51,10 @@ struct DiagConfig
     double run_duration_s = 0.0;   // 0 = run forever
     std::string trace_path;        // optional controller CSV trace
     std::string dump_obs_prefix;   // optional dump of the first policy obs/action
+    int dump_steps = 50;           // how many policy steps to dump (obs/action/depth)
     bool zero_action = false;      // bypass policy and command q_default (stand test)
     bool sim_time_sync = false;    // run policy on LowState tick instead of wall time
+    bool wait_fresh_lowstate = false;  // wait until LowState tick >= target before observing
 };
 
 inline DiagConfig diag;

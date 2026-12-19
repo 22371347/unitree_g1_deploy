@@ -13,6 +13,7 @@
 #include <cstring>
 #include <deque>
 #include <fcntl.h>
+#include <fstream>
 #include <random>
 #include <spdlog/spdlog.h>
 #include <sys/mman.h>
@@ -461,6 +462,23 @@ REGISTER_OBSERVATION(llp_depth_image)
         std::fill(g_raw_frame.begin(), g_raw_frame.end(), DEPTH_FAR);
     }
 
+    // Diagnostic dump of the raw metric depth frame (before clamp/normalize).
+    if (!sim2real::diag.dump_obs_prefix.empty())
+    {
+        const long step = static_cast<long>(env->episode_length.load());
+        if (step >= 1 && step <= sim2real::diag.dump_steps)
+        {
+            const std::string path =
+                sim2real::diag.dump_obs_prefix + "_depth_raw_seq.bin";
+            std::ofstream f(path, std::ios::binary |
+                                      (step == 1 ? std::ios::trunc : std::ios::app));
+            const int32_t st = static_cast<int32_t>(step);
+            f.write(reinterpret_cast<const char*>(&st), sizeof(st));
+            f.write(reinterpret_cast<const char*>(g_raw_frame.data()),
+                    static_cast<std::streamsize>(g_raw_frame.size() * sizeof(float)));
+        }
+    }
+
     // 可选：按相机帧的固定延迟（训练 C2: latency choices {2,3} @30Hz 相机帧）
     // 只有当 shm 内容变化（= 新相机帧）时才入环，保证延迟单位是相机帧。
     const std::vector<float>* src = &g_raw_frame;
@@ -495,6 +513,23 @@ REGISTER_OBSERVATION(llp_depth_image)
         }
         d = std::clamp(d, 0.0f, DEPTH_FAR);
         g_norm_frame[i] = d / DEPTH_FAR;
+    }
+
+    // Diagnostic dump of the exact normalized single frame fed to the policy.
+    if (!sim2real::diag.dump_obs_prefix.empty())
+    {
+        const long step = static_cast<long>(env->episode_length.load());
+        if (step >= 1 && step <= sim2real::diag.dump_steps)
+        {
+            const std::string path =
+                sim2real::diag.dump_obs_prefix + "_depth_norm_seq.bin";
+            std::ofstream f(path, std::ios::binary |
+                                      (step == 1 ? std::ios::trunc : std::ios::app));
+            const int32_t st = static_cast<int32_t>(step);
+            f.write(reinterpret_cast<const char*>(&st), sizeof(st));
+            f.write(reinterpret_cast<const char*>(g_norm_frame.data()),
+                    static_cast<std::streamsize>(g_norm_frame.size() * sizeof(float)));
+        }
     }
     return g_norm_frame;
 }
@@ -681,6 +716,10 @@ void State_Llp::enter()
             std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
             return FSMState::lowstate->msg_.tick();
         };
+        auto read_lowstate_tick = [&]() -> uint32_t {
+            std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
+            return FSMState::lowstate->msg_.tick();
+        };
         uint32_t next_tick = 0;
         if (sim2real::diag.sim_time_sync)
         {
@@ -698,7 +737,15 @@ void State_Llp::enter()
                 while (policy_thread_running)
                 {
                     now_tick = read_sim_tick();
-                    if (now_tick >= next_tick) break;
+                    // Diagnostic: the DDS LowState is published asynchronously by
+                    // the 1 kHz bridge, so at the sim-clock boundary the most
+                    // recent LowState can still be one physics step old.  Waiting
+                    // for its tick keeps the observation aligned with the sim time
+                    // (training/Python read the exact current state).
+                    if (now_tick >= next_tick &&
+                        (!sim2real::diag.wait_fresh_lowstate ||
+                         read_lowstate_tick() >= next_tick))
+                        break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
                 // If the simulator jumped by more than one control period, drop

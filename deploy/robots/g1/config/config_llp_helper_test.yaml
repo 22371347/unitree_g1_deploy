@@ -1,4 +1,20 @@
 # =====================================================================
+#  [2026-12-19 深度链路 / 时序归因结论]
+#   - D51 训练 plant = 31-body merged + 逐关节 armature：
+#       helper 31/逐关节 2.5m 12s 过箱稳定；C++ 同模型 +
+#       --wait-fresh-lowstate 3/3 次 12s 未倒（crossed, z_min≈0.69）。
+#   - g1_29dof_llp_helper.xml 的 global armature 只是诊断对照；
+#       helper/C++ 在该 plant 下都更不稳，**不是越障最终解**。
+#   - sim-time-sync 要加 --wait-fresh-lowstate：1 kHz 异步 LowState 常比
+#       sim clock 晚一个 5ms 物理步，不加会让 policy 观测/动作整体滞后。
+#   - 可复现命令：
+#       ./simulate/build/unitree_mujoco -s src/assets/robots/unitree_g1/xmls/g1_29dof_llp_helper_perjoint.xml \
+#         -o none --depth-stream llp --init-pose simulate/init_pose_llp_helper_2p5.yaml \
+#         --headless --hold-until-policy --hold-until-policy-ready
+#       ./deploy/robots/g1/build/g1_ctrl -n lo -c config_llp_helper_test.yaml \
+#         --start-state Llp --sim-time-sync --wait-fresh-lowstate --duration 12
+# =====================================================================
+# =====================================================================
 #  LLP helper 31-body 测试预设 (config_llp_helper_test.yaml)
 #  目的：用 helper 训练同源 31-body（g1_29dof_llp_helper.xml）+ global armature/
 #        friction 1.0 + 5ms elliptic + sync explicit PD 复现 D51 no-post 2.5m。
