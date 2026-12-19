@@ -307,7 +307,7 @@ cd deploy/robots/g1/build
 
 > **默认仿真（人工实测）**：`simulate/config.yaml` 默认是 **Zx 场景**（`scene_climb_v2_zx.xml` +
 > `obstacle none` + `depth_stream zx`），`./unitree_mujoco` 不传参数即可配合 `-c config_zx.yaml`。
-> 默认控制器 `config.yaml` 仍是 LLP/C2 平地 loco（`d` 进入 Llp），它需要 `-o llp`（或
+> 默认控制器 `config.yaml` 是 LLP D51 平地 loco（`d` 进入 Llp），它需要 `-o llp`（或
 > `-o llp --obstacle-dist 20` 平地）。**`-o` 现在是预设置：同时切场景/模型/深度**（见下表）；
 > 不传 `-s`/`--depth-stream` 时由 `-o` 自动选；`-s`/`--depth-stream` 显式优先。
 > `-o` 必须和 `-c` 的 config 匹配：config_zx → 默认或 `-o zx`；config_llp → `-o llp_train`；
@@ -423,7 +423,7 @@ cd simulate/build
 
 #### 4.2.1 LLP 深度学生策略（config.yaml / config_llp.yaml / State_Llp）
 
-`LLP`（LightLP 深度学生，ckpt C2_8000）与本框架的 PHP 是**两套不同契约**，因此使用独立的
+`LLP`（LightLP 深度学生，ckpt D51_12000）与本框架的 PHP 是**两套不同契约**，因此使用独立的
 `State_Llp`（不复用 `State_Php`）：
 
 - **观测（12672）**：7 项 × 4 帧（term-major，每项内部 oldest→newest）

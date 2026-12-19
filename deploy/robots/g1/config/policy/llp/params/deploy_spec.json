@@ -1,10 +1,10 @@
 {
   "meta": {
-    "tag": "C2_8000",
-    "created_at": "2026-12-08T12:07:29+08:00",
-    "checkpoint": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261207_205856_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261207_183943/model_8000.pt",
-    "iteration": 8000,
-    "run_dir": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261207_205856_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261207_183943",
+    "tag": "D51_12000",
+    "created_at": "2026-12-17T20:29:00+08:00",
+    "checkpoint": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261217_170347_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261217_112226/model_12000.pt",
+    "iteration": 12000,
+    "run_dir": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261217_170347_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261217_112226",
     "observer": "从 run 的 params/env.yaml + agent.yaml 快照抽取（训练真实生效值）"
   },
   "policy": {

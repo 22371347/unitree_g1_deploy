@@ -1,7 +1,7 @@
 # ============================================================
-# LLP (LightLP 深度学生 / C2_8000) 部署配置
+# LLP (LightLP 深度学生 / D51_12000) 部署配置
 #
-# 模型: exported/policy.onnx
+# 模型: exported/policy.onnx（D51 / model_12000.pt）
 #   输入 obs[1, 12672]（原始未归一化观测，normalizer 已折叠进图）
 #   输出 action[1, 29]
 #
@@ -13,7 +13,7 @@
 # 深度: 48x64（HxW，行优先），米制 clip(0,5)/5，30Hz 更新；
 #       来源 /dev/shm/llp_depth_shm（unitree_mujoco 发布，实机换成真深度源即可）
 #
-# 元数据来源: deploy_spec.json（训练 run 的 env.yaml/agent.yaml 快照）
+# 元数据来源: deploy_spec.json（D51 run 的 env.yaml/agent.yaml 快照）；obs/action/PD 与 C2 同口径
 # ============================================================
 
 # 关节ID映射：policy 关节序（= P1_JOINT_ORDER / IsaacLab articulation 序）

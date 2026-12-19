@@ -798,12 +798,17 @@ void State_Llp::run()
             top_sum += g_raw_frame[c];
             bot_sum += g_raw_frame[(h - 1) * w + c];
         }
-        spdlog::info("[State_Llp] hz={:.1f} step={} sim_t={:.3f} depth={} stick=({:.2f},{:.2f},{:.2f}) | "
-                     "|a|max={:.2f} angvel={:.2f} | depth min={:.2f} mean={:.2f} far={:.0f}% top={:.2f} bot={:.2f}",
+        spdlog::info("[State_Llp] hz={:.1f} step={} sim_t={:.3f} depth={} stick=({:.2f},{:.2f},{:.2f}) "
+                     "fixed={} cmd=({:.2f},{:.2f},{:.2f}) | |a|max={:.2f} angvel={:.2f} | "
+                     "depth min={:.2f} mean={:.2f} far={:.0f}% top={:.2f} bot={:.2f}",
                      g_policy_hz.load(), env->episode_length.load(),
                      (g_simtime_shm ? static_cast<double>(*g_simtime_shm)
                                     : lowstate->msg_.tick() * 1e-3),
                      (g_depth_shm ? 1 : 0), ly, lx, rx,
+                     sim2real::diag.fixed_cmd ? 1 : 0,
+                     sim2real::diag.fixed_cmd ? sim2real::diag.cmd_vx : ly,
+                     sim2real::diag.fixed_cmd ? sim2real::diag.cmd_vy : lx,
+                     sim2real::diag.fixed_cmd ? sim2real::diag.cmd_wz : rx,
                      amax, std::sqrt(av[0] * av[0] + av[1] * av[1] + av[2] * av[2]),
                      dmin, dsum / static_cast<float>(DEPTH_FRAME_DIM),
                      100.0f * static_cast<float>(far_n) / static_cast<float>(DEPTH_FRAME_DIM),

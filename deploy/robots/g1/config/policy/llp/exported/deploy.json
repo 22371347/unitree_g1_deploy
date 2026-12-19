@@ -1,0 +1,137 @@
+{
+  "created_by": "tools/export_onnx_student.py",
+  "checkpoint": "/home/buaa/llp_data/instinct_xu/logs/instinct_rl/g1_unified_walk_vault_distill/20261217_170347_g1PerceptiveVaultPhpTeacher_concatMotionBins_from20261217_112226/model_12000.pt",
+  "iteration": 12000,
+  "onnx": {
+    "path": "policy.onnx",
+    "input": "obs",
+    "input_dim": 12672,
+    "output": "action",
+    "output_dim": 29,
+    "opset": 17
+  },
+  "obs": {
+    "total": 12672,
+    "schema": [
+      [
+        "depth_image",
+        12288
+      ],
+      [
+        "velocity_command",
+        12
+      ],
+      [
+        "projected_gravity",
+        12
+      ],
+      [
+        "base_ang_vel",
+        12
+      ],
+      [
+        "joint_pos_rel",
+        116
+      ],
+      [
+        "joint_vel",
+        116
+      ],
+      [
+        "last_action",
+        116
+      ]
+    ],
+    "history": 4,
+    "history_order": "oldest_first",
+    "depth": {
+      "frames": 4,
+      "height": 48,
+      "width": 64,
+      "max_range_m": 5.0,
+      "normalized": true,
+      "normalize": "(clip(d,0,5))/5",
+      "flatten_order": "frame,row,col"
+    },
+    "normalizer_folded": true,
+    "normalizer_eps": 0.01
+  },
+  "network": {
+    "class": "EncoderActorCritic",
+    "actor_dims": [
+      416,
+      1024,
+      512,
+      256,
+      29
+    ],
+    "encoder": {
+      "component": "depth_image",
+      "frames": 4,
+      "height": 48,
+      "width": 64,
+      "channels": [
+        16,
+        32,
+        32
+      ],
+      "latent": 32,
+      "use_global_avg_pool": true
+    },
+    "concat_order": "proprio_then_latent"
+  },
+  "action": {
+    "dim": 29,
+    "scale": 1.0,
+    "use_default_offset": true,
+    "clip": null,
+    "q_target": "q_default + action",
+    "control_hz": 50,
+    "sim_dt": 0.005,
+    "decimation": 4
+  },
+  "joint": {
+    "default_pos": {
+      ".*_hip_pitch_joint": -0.312,
+      ".*_knee_joint": 0.669,
+      ".*_ankle_pitch_joint": -0.363,
+      ".*_elbow_joint": 0.6,
+      "left_shoulder_roll_joint": 0.2,
+      "left_shoulder_pitch_joint": 0.2,
+      "right_shoulder_roll_joint": -0.2,
+      "right_shoulder_pitch_joint": 0.2
+    },
+    "policy_order": [
+      "left_hip_pitch_joint",
+      "right_hip_pitch_joint",
+      "waist_yaw_joint",
+      "left_hip_roll_joint",
+      "right_hip_roll_joint",
+      "waist_roll_joint",
+      "left_hip_yaw_joint",
+      "right_hip_yaw_joint",
+      "waist_pitch_joint",
+      "left_knee_joint",
+      "right_knee_joint",
+      "left_shoulder_pitch_joint",
+      "right_shoulder_pitch_joint",
+      "left_ankle_pitch_joint",
+      "right_ankle_pitch_joint",
+      "left_shoulder_roll_joint",
+      "right_shoulder_roll_joint",
+      "left_ankle_roll_joint",
+      "right_ankle_roll_joint",
+      "left_shoulder_yaw_joint",
+      "right_shoulder_yaw_joint",
+      "left_elbow_joint",
+      "right_elbow_joint",
+      "left_wrist_roll_joint",
+      "right_wrist_roll_joint",
+      "left_wrist_pitch_joint",
+      "right_wrist_pitch_joint",
+      "left_wrist_yaw_joint",
+      "right_wrist_yaw_joint"
+    ],
+    "policy_order_source": "sim/mujoco/g1_contract.py:P1_JOINT_ORDER (= amp_walk_p1_contract.P1_JOINT_ORDER; IsaacLab articulation 序)"
+  }
+}

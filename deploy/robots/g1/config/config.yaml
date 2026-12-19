@@ -1,5 +1,5 @@
 # =====================================================================
-#  默认预设：LLP/C2 平地 loco (config.yaml)
+#  默认预设：LLP D51 平地 loco (config.yaml)
 #  启动(仿真): ./g1_ctrl -n lo
 #  启动(实机): ./g1_ctrl -c config.yaml
 #
@@ -107,7 +107,7 @@ FSM:
     depth_shm: llp_depth_shm    # 深度共享内存名（与仿真/实机发布端一致）
     disable_depth: false        # true -> 喂全量程深度（A/B 测试用）
     depth_noise: false          # true -> 复现训练深度噪声（σ=0.0025+0.01d + 尺度抖动）
-    depth_delay_frames: 0       # 深度延迟（单位=相机帧）。训练 C2 为 2~3；A/B 时可试 2
+    depth_delay_frames: 0       # 深度延迟（单位=相机帧）。训练 D51 深度噪声/latency；A/B 时可试 2
     # ---- 速度指令（对照训练代码 unified_velocity_command / _play_position_command）----
     # stick   : 摇杆 -> 机体系（按 deploy.yaml commands 限幅）
     # world_x : 训练等价 —— 恒定向世界 +X vx，转机体系 (vx cos yaw, -vx sin yaw)，

@@ -27,7 +27,7 @@
 #    friction 1.0，D51 的 helper/31-body 测试请用 -s g1_29dof_llp_helper.xml。
 #    当前工作区 policy.onnx = D51 model_12000（hash 0307f9e8...，run 20261217_170347）；
 #    D51/D50 用 config_d50_vault，C2 用 config_llp/config.yaml；policy_d50_10000.onnx.bak 是 D50（82e6cf54...）。
-#    exported/deploy.json 已是 D51 契约；params/deploy_spec.json 仍是 C2_8000，需刷新。
+#    exported/deploy.json 与 params/deploy_spec.json 已刷新到 D51_12000；C2/D50 备份在 exported/*.bak。
 # =====================================================================
 #  本预设近似 D50 的 vault 命令：constant + body(vx,vy=0) + A_YAW=0.8。
 #  D50 完整命令已实现：vault constant/body+A_YAW → far_x+0.1（8.517）起 1 s ramp
