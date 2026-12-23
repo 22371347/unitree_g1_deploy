@@ -225,14 +225,24 @@ State_G1Depth::State_G1Depth(int state_mode, std::string state_string)
     spdlog::info("[State_G1Depth] command_mode={}", world_x ? "world_x" : "stick");
 
     // 安全检测：倾角超限 -> Passive
+    // 翻箱过程中机体倾角本来就很大（24801 审阅包峰值约 78.8°≈1.38 rad，实际仿真
+    // 可能更大），此前这里无论如何都注册检查、缺省 1.0 rad 且 <=0 也不关闭，
+    // 导致每次翻越都被切回 Passive 摔倒。现与 State_Zx/State_Yz 同口径：
+    // 缺省关闭，只有显式配置 bad_orientation_limit > 0 时才注册。
     const float limit = cfg["bad_orientation_limit"]
-        ? cfg["bad_orientation_limit"].as<float>() : 1.0f;
-    registered_checks.emplace_back(
-        std::make_pair(
-            [this, limit]() -> bool {
-                return isaaclab::mdp::bad_orientation(env.get(), limit);
-            },
-            FSMStringMap.right.at("Passive")));
+        ? cfg["bad_orientation_limit"].as<float>() : 0.0f;
+    if (limit > 0.0f) {
+        registered_checks.emplace_back(
+            std::make_pair(
+                [this, limit]() -> bool {
+                    return isaaclab::mdp::bad_orientation(env.get(), limit);
+                },
+                FSMStringMap.right.at("Passive")));
+        spdlog::info("[State_G1Depth] bad_orientation check enabled (limit={:.2f} rad)",
+                     limit);
+    } else {
+        spdlog::info("[State_G1Depth] bad_orientation check DISABLED (limit={})", limit);
+    }
 }
 
 void State_G1Depth::enter()

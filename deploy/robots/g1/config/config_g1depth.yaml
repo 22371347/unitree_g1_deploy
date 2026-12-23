@@ -1,8 +1,13 @@
 # =====================================================================
 #  G1Depth 策略预设 (config_g1depth.yaml)
-#  启动(仿真): ./unitree_mujoco -o g1depth && ./g1_ctrl -n lo -c config_g1depth.yaml
+#  启动(仿真): ./unitree_mujoco -o g1depth --init-pose ../init_pose_llp.yaml
+#              && ./g1_ctrl -n lo -c config_g1depth.yaml   （-o dx 为等价别名）
 #  启动(实机): ./g1_ctrl -c config_g1depth.yaml
 # =====================================================================
+#  仿真障碍（-o g1depth / -o dx）：24801 训练等价箱 0.4(x)×10(y)×0.6(z) m，
+#  箱心 z=0.055（露出地面 0.355 m），近边距机器人原点 8.017 m，中心 y=-0.118 m
+#  （control_contract.json box_size=(0.4,10.0,0.6) + 训练世界 robot=(-6.517,
+#   0.618,0.770)、box near x=1.5 / y=0.5 的相对摆放）。
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + G1Depth 感知策略
 #  与默认 config.yaml 的唯一区别：多了 G1Depth 状态及其切换条件。
 #
@@ -105,9 +110,10 @@ FSM:
     # world_x: 复现审阅包 sim2sim 的通过用例——恒定向世界 +X 1 m/s，
     #          并叠加航向纠偏 wz = clip(-1.5*yaw, -0.8, 0.8)
     command_mode: stick
-    # 姿态保护阈值(rad)：审阅包 evidence 显示翻箱峰值倾角 ≈ 78.8°(1.38 rad)，
-    # 当时高度约 0.99 m（不是摔）；若设 1.0(57°) 会在翻越中途误切回 Passive。
-    bad_orientation_limit: 1.6
+    # 姿态保护阈值(rad)：<=0 关闭（代码缺省已改为 0：不注册该检查）。
+    # 审阅包 evidence 翻箱峰值倾角 ≈ 78.8°(1.38 rad)，MuJoCo 仿真中更大，
+    # 之前 1.6 rad 也会在翻越中途触发 -> Passive 摔倒；翻越测试请保持 0。
+    bad_orientation_limit: 0
 
 # =====================================================================
 #  健康日志 (g1_health_logger)

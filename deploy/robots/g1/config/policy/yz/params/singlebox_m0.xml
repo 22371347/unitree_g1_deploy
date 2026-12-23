@@ -1,0 +1,9 @@
+<mujoco model="CLB-48 single box (canonical)">
+  <default><geom type="box" friction="0.9 0.005 0.0001" condim="3"/></default>
+  <worldbody>
+    <geom name="climb_single" pos="1.9439 -0.1354 0.37713735"
+          quat="-0.7137053 0 0 0.7004449"
+          size="0.67315 0.3582 0.37713735"
+          rgba="0.35 0.65 0.85 1"/>
+  </worldbody>
+</mujoco>

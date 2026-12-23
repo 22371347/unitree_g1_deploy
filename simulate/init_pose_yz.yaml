@@ -1,0 +1,12 @@
+# Initial pose for the yz (G1_A_RC1) single-box sim.
+# root_pos = pelvis world position from yz deploy/start.npz (z=0.789; robot starts
+# at x=-0.015, quat almost identity); joints in G1 29-DoF model (hardware) order,
+# copied from start.npz qpos[7:36].
+root_pos: [-0.015, 0.0, 0.789]
+joints: [
+  -0.162765, -0.022243, 0.009083, 0.291482, -0.147206, 0.024684,
+  -0.162765, 0.022243, -0.009083, 0.291482, -0.147206, -0.024684,
+  0.0, 0.0, 0.0063,
+  0.254523, 0.286981, -0.08782, 0.807755, 0.004369, 0.005775, -0.000941,
+  0.254523, -0.286981, 0.08782, 0.807755, -0.004369, 0.005775, 0.000941
+]

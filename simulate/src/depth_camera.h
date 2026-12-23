@@ -85,13 +85,41 @@ inline constexpr double kDepth52000Far       = 3.0;
 inline constexpr double kDepth52000RenderHz  = 50.0;
 inline constexpr double kDepth52000MinDist   = 0.05;
 
+// ---- Sixth stream: yf depth4000 -------------------------------------------------
+//   torso_link pos=(0.0576235, 0.01753, 0.42987) m，下俯 47.6°（与 zx camera 同姿态），
+//   训练内参 fx=25.2907、fy=28.8648、cx=24、cy=16（48x32，fov 87°×58°，非方形像素），
+//   量程 3.0 m（策略侧 clip(0.3,3.0)），30 Hz。
+//   因 fx != fy，MuJoCo 的单一 fovy 渲染器无法直接给出该内参，改用逐像素 pinhole
+//   raycast（相机位姿 + 精确 fx/fy），深度为光轴 z（米）。
+inline constexpr const char* kYfShmName    = "yf_depth_shm";
+inline constexpr const char* kYfCameraName = "yf_depth";
+inline constexpr int    kYfWidth     = 48;
+inline constexpr int    kYfHeight    = 32;
+inline constexpr double kYfFar       = 3.0;
+inline constexpr double kYfRenderHz  = 30.0;
+inline constexpr double kYfFx        = 25.290723006743097;
+inline constexpr double kYfFy        = 28.86476408434278;
+inline constexpr double kYfCx        = 24.0;
+inline constexpr double kYfCy        = 16.0;
+
+// ---- Seventh stream: yz single-box vault (G1_A_RC1) ---------------------------
+//   与 PHP/d435i 同一相机（d435i_depth，106x60，fovy 58.5953，下俯 27°），
+//   量程 3.0 m，30 Hz（yz 训练/回归：30 Hz 相机 + 最近 3 帧中值 + 增益 1.05）；
+//   渲染时隐藏机器人全部 geom（yz 的仿真回归 FixedDepthCamera(exclude_self=True)）。
+inline constexpr const char* kYzShmName    = "yz_depth_shm";
+inline constexpr const char* kYzCameraName = "d435i_depth";
+inline constexpr int    kYzWidth     = 106;
+inline constexpr int    kYzHeight    = 60;
+inline constexpr double kYzFar       = 3.0;
+inline constexpr double kYzRenderHz  = 30.0;
+
 // Create a hidden offscreen GL context (shares GLFW with the viewer, but its own
 // window+context).  MUST be called from the main thread BEFORE the physics
 // thread starts, so that the physics thread can take ownership of it later.
 // Returns true on success; on failure depth publishing is disabled.
 // Select which depth streams are rendered.  Spec is "all" or a comma-separated
-// subset of php,llp,g1depth,zx,depth52000.  Disabled streams still create their
-// shm but are never rendered (avoids saturating software GL when several
+// subset of php,llp,g1depth,zx,depth52000,yf,yz.  Disabled streams still create
+// their shm but are never rendered (avoids saturating software GL when several
 // policies are present).
 void ConfigureStreams(const std::string& spec);
 

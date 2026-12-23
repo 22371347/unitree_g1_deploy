@@ -1,0 +1,515 @@
+# ============================================================
+# yf 同学策略（depth.zip / depth4000，source_checkpoint model_4000.pt）
+# 原始 deploy.yaml 备份: params/package/deploy_orig.yaml
+# 本文件仅把两个观测项名改为 yf_depth_image / yf_velocity_command
+# （对应本仓 REGISTER_OBSERVATION 函数；原名为 depth_image /
+#   depth_keyboard_velocity_commands），其余字段与 yf 原配置逐项一致。
+#
+# ONNX: exported/policy.onnx
+#   input  obs[1,1632]  = depth_image(48x32=1536) | velocity_command(3)
+#                         | projected_gravity(3) | base_ang_vel(3)
+#                         | joint_pos_rel(29) | joint_vel_rel(29) | last_action(29)
+#   output actions[1,29]（q_target = default_joint_pos + 1.0 * action）
+# 关节序: policy_joint_names（yf 专用序，joint_ids_map 已给出映射；与 llp 的 P1 不同）
+# ============================================================
+
+gain_order: policy
+joint_ids_map:
+- 12
+- 0
+- 6
+- 13
+- 1
+- 7
+- 14
+- 2
+- 8
+- 15
+- 22
+- 3
+- 9
+- 16
+- 23
+- 4
+- 10
+- 17
+- 24
+- 5
+- 11
+- 18
+- 25
+- 19
+- 26
+- 20
+- 27
+- 21
+- 28
+step_dt: 0.02
+stiffness:
+- 40.17923847137318
+- 40.17923847137318
+- 40.17923847137318
+- 28.50124619574858
+- 99.09842777666113
+- 99.09842777666113
+- 28.50124619574858
+- 40.17923847137318
+- 40.17923847137318
+- 14.25062309787429
+- 14.25062309787429
+- 99.09842777666113
+- 99.09842777666113
+- 14.25062309787429
+- 14.25062309787429
+- 28.50124619574858
+- 28.50124619574858
+- 14.25062309787429
+- 14.25062309787429
+- 28.50124619574858
+- 28.50124619574858
+- 14.25062309787429
+- 14.25062309787429
+- 14.25062309787429
+- 14.25062309787429
+- 16.77832748089279
+- 16.77832748089279
+- 16.77832748089279
+- 16.77832748089279
+damping:
+- 2.5578897650279457
+- 2.5578897650279457
+- 2.5578897650279457
+- 1.814445686584846
+- 6.3088018534966395
+- 6.3088018534966395
+- 1.814445686584846
+- 2.5578897650279457
+- 2.5578897650279457
+- 0.907222843292423
+- 0.907222843292423
+- 6.3088018534966395
+- 6.3088018534966395
+- 0.907222843292423
+- 0.907222843292423
+- 1.814445686584846
+- 1.814445686584846
+- 0.907222843292423
+- 0.907222843292423
+- 1.814445686584846
+- 1.814445686584846
+- 0.907222843292423
+- 0.907222843292423
+- 0.907222843292423
+- 0.907222843292423
+- 1.06814150219
+- 1.06814150219
+- 1.06814150219
+- 1.06814150219
+default_joint_pos:
+- 0.0
+- -0.312
+- -0.312
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.2
+- 0.2
+- 0.669
+- 0.669
+- 0.2
+- -0.2
+- -0.363
+- -0.363
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.6
+- 0.6
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+commands:
+  base_velocity:
+    ranges:
+      # 训练分布: x [0, 0.5], y [0, 0], wz [0, 0]；以下放宽仅用于实验（OOD）。
+      lin_vel_x:
+      - -0.5
+      - 0.5
+      lin_vel_y:
+      - -0.5
+      - 0.5
+      ang_vel_z:
+      - -1.0
+      - 1.0
+actions:
+  JointPositionAction:
+    clip: null
+    joint_names: &id001
+    - waist_yaw_joint
+    - left_hip_pitch_joint
+    - right_hip_pitch_joint
+    - waist_roll_joint
+    - left_hip_roll_joint
+    - right_hip_roll_joint
+    - waist_pitch_joint
+    - left_hip_yaw_joint
+    - right_hip_yaw_joint
+    - left_shoulder_pitch_joint
+    - right_shoulder_pitch_joint
+    - left_knee_joint
+    - right_knee_joint
+    - left_shoulder_roll_joint
+    - right_shoulder_roll_joint
+    - left_ankle_pitch_joint
+    - right_ankle_pitch_joint
+    - left_shoulder_yaw_joint
+    - right_shoulder_yaw_joint
+    - left_ankle_roll_joint
+    - right_ankle_roll_joint
+    - left_elbow_joint
+    - right_elbow_joint
+    - left_wrist_roll_joint
+    - right_wrist_roll_joint
+    - left_wrist_pitch_joint
+    - right_wrist_pitch_joint
+    - left_wrist_yaw_joint
+    - right_wrist_yaw_joint
+    joint_ids: null
+    scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    offset:
+    - 0.0
+    - -0.312
+    - -0.312
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.2
+    - 0.2
+    - 0.669
+    - 0.669
+    - 0.2
+    - -0.2
+    - -0.363
+    - -0.363
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.6
+    - 0.6
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+observations:
+  yf_depth_image:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+  # 键盘全向速度指令（点按锁定，再点同一键取消该轴；空格全停；可顺序组合，如先 w 再 q）：
+  #   w/s 前后, a/d 左右, q/e 转向；幅度取 commands.base_velocity.ranges。
+  # 进入 Velocity 时指令归零，切换状态的组合键不会误触发锁定。
+  # 换回固定指令时改回 fixed_velocity_commands 并填写 params.command。
+  yf_velocity_command:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+  projected_gravity:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+  base_ang_vel:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+  joint_pos_rel:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+  joint_vel_rel:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+  last_action:
+    params: {}
+    clip: null
+    scale: null
+    history_length: 1
+policy_file: policy.onnx
+policy_joint_names: *id001
+sdk_joint_names:
+- left_hip_pitch_joint
+- left_hip_roll_joint
+- left_hip_yaw_joint
+- left_knee_joint
+- left_ankle_pitch_joint
+- left_ankle_roll_joint
+- right_hip_pitch_joint
+- right_hip_roll_joint
+- right_hip_yaw_joint
+- right_knee_joint
+- right_ankle_pitch_joint
+- right_ankle_roll_joint
+- waist_yaw_joint
+- waist_roll_joint
+- waist_pitch_joint
+- left_shoulder_pitch_joint
+- left_shoulder_roll_joint
+- left_shoulder_yaw_joint
+- left_elbow_joint
+- left_wrist_roll_joint
+- left_wrist_pitch_joint
+- left_wrist_yaw_joint
+- right_shoulder_pitch_joint
+- right_shoulder_roll_joint
+- right_shoulder_yaw_joint
+- right_elbow_joint
+- right_wrist_roll_joint
+- right_wrist_pitch_joint
+- right_wrist_yaw_joint
+effort_limit:
+- 88.0
+- 88.0
+- 88.0
+- 50.0
+- 139.0
+- 139.0
+- 50.0
+- 88.0
+- 88.0
+- 25.0
+- 25.0
+- 139.0
+- 139.0
+- 25.0
+- 25.0
+- 50.0
+- 50.0
+- 25.0
+- 25.0
+- 50.0
+- 50.0
+- 25.0
+- 25.0
+- 25.0
+- 25.0
+- 5.0
+- 5.0
+- 5.0
+- 5.0
+armature:
+- 0.01017752
+- 0.01017752
+- 0.01017752
+- 0.00721945
+- 0.025101925
+- 0.025101925
+- 0.00721945
+- 0.01017752
+- 0.01017752
+- 0.003609725
+- 0.003609725
+- 0.025101925
+- 0.025101925
+- 0.003609725
+- 0.003609725
+- 0.00721945
+- 0.00721945
+- 0.003609725
+- 0.003609725
+- 0.00721945
+- 0.00721945
+- 0.003609725
+- 0.003609725
+- 0.003609725
+- 0.003609725
+- 0.00425
+- 0.00425
+- 0.00425
+- 0.00425
+velocity_limit:
+- 32.0
+- 32.0
+- 32.0
+- 37.0
+- 20.0
+- 20.0
+- 37.0
+- 32.0
+- 32.0
+- 37.0
+- 37.0
+- 20.0
+- 20.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 37.0
+- 22.0
+- 22.0
+- 22.0
+- 22.0
+fixed_command:
+- 0.5
+- 0
+- 0
+max_orientation_angle: 1.55
+depth_camera:
+  parent: torso_link
+  position_m:
+  - 0.0576235
+  - 0.01753
+  - 0.42987
+  rotation_xyzw:
+  - 0.0
+  - 0.40354529635239006
+  - 0.0
+  - 0.9149596678498247
+  pitch_deg: 47.6
+  width: 48
+  height: 32
+  depth_range_m:
+  - 0.3
+  - 3.0
+  update_period_s: 0.03333333333333333
+  intrinsics: null
+  intrinsics_source: nominal_87x58_deg
+  mount_source: robot URDF d435_joint; nominal optical alignment pending device calibration
+  latency_control_steps:
+  - 3
+  - 4
+  history_frames: 1
+  depth_backbone: MVP 2-layer CNN 16/32 -> 32
+  actor_dims: 1632
+  fx: 25.290723006743097
+  fy: 28.86476408434278
+  cx: 24.0
+  cy: 16.0
+  near_m: 0.3
+  far_m: 3.0
+  effective_sim_period_s: 0.04
+  delay_control_ticks:
+  - 3
+  - 4
+  delay_buffer_frames: 6
+  mujoco_quaternion_wxyz:
+  - -0.6592524821011075
+  - -0.25570718574871737
+  - 0.25570718574871737
+  - 0.6592524821011075
+box:
+  size_m:
+  - 1.483146071434021
+  - 0.7044943571090698
+  - 0.6600000262260437
+  position_m:
+  - 2.3820229234450854
+  - -0.1469728892757285
+  - 0.2558426856994629
+  quaternion_wxyz:
+  - 0.6675599832607474
+  - 0.0
+  - 0.0
+  - -0.7445560212293706
+  training_position_m:
+  - -0.06674157083034515
+  - 0.1779775321483612
+  - 0.2558426856994629
+  training_quaternion_xyzw:
+  - 0.0
+  - 0.0
+  - 0.12586528062820435
+  - 0.9920473694801331
+  top_height_m: 0.5858426988124847
+  bottom_height_m: -0.07415732741355896
+sim2sim:
+  scene: assets/scene.xml
+  physics_dt: 0.005
+  drive_mode: position_servo
+  drive_note: MuJoCo affine servo with implicitfast velocity feedback; not identical
+    to PhysX
+  control_decimation: 4
+  spawn:
+    distance_m: 2.0
+    position_m:
+    - 0
+    - 0
+    - 0.7585
+    quaternion_wxyz:
+    - 1
+    - 0
+    - 0
+    - 0
+    forward_world:
+    - 1
+    - 0
+    - 0
+source_training_spawn:
+  position_m:
+  - 0.637894473645598
+  - -2.1021808577064367
+  - 0.7585
+  quaternion_wxyz:
+  - 0.5685373579810985
+  - 0.0
+  - 0.0
+  - 0.8226574454655304
+source_checkpoint: model_4000.pt
+source_checkpoint_sha256: fc12b60fd01edfd4946af0c8b2eaa58344f7b7cf4ecc5c557a4dd346d84a3608
+target_repository: https://github.com/unitreerobotics/unitree_rl_mjlab
+target_commit: f954f6e28d214153a340e43e475853cbcc16df88

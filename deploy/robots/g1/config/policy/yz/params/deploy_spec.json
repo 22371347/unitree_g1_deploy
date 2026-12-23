@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "tag": "yz_G1_A_RC1",
+    "package": "G1_A_RC1_SIM.ZIP（deploy/ + code/ + runtime/ + evidence/）",
+    "walk_onnx": {
+      "path": "exported/walk.onnx",
+      "source": "model_23000_v1_96.onnx（params/model_23000_v1_96.json：default_joint_pos 等）",
+      "sha256": "fe4335a1ad229054aed3d3ffe9ca11861308f4a702aac25af11d243d1e2bc1ea"
+    },
+    "climb_onnx": {
+      "path": "exported/climb.onnx",
+      "source": "dst96_res6_a7it40.onnx（params/dst96_res6_a7it40.json）",
+      "sha256": "f46650afa5b77e557e99bc59d95ab2c2818c0943c86c5ca66aeaca6ff7306ff1"
+    },
+    "feedback_npz": {
+      "path": "params/feedback.npz",
+      "content": "K[2200,29,64] float32（已 clip ±10）、ref[2200,65] float64、target[2200,29] float32",
+      "sha256": "9fdcb910cc93ab33dca3bac08da20019895de2853583f859ed703a5d2ea22847"
+    },
+    "model_metadata": ["params/model_23000_v1_96.json", "params/dst96_res6_a7it40.json", "params/bindings.json"],
+    "start_pose": "params/start.npz（simulate/init_pose_yz.yaml 由 qpos[7:36] 生成）",
+    "original_package_code": "params/package/（11C_lowcmd_controller.py / auto_core.py / feedback.py / heading.py / g1_shadow.py / README_G1_A_RC1.md）"
+  },
+  "policy": {
+    "onnx_inputs": {
+      "obs": [1, 96],
+      "student_depth": [1, 1, 58, 87]
+    },
+    "onnx_output": {"actions": [1, 29]},
+    "obs96_order": [
+      "projected_gravity_b(3)",
+      "root_ang_vel_b(3)",
+      "joint_pos - default_joint_pos(29)",
+      "joint_vel(29)",
+      "last_action(29)",
+      "gait(3) = [vx, walk_norm, step_norm]"
+    ],
+    "gait": {"walk": [0.4, 0.4, 0.583333], "climb": [0.4, 0.4, 0.583333]},
+    "action": "q_des = clip(default_joint_pos + action, -2.5, 2.5)；policy 29 关节 = SDK 硬件序（joint_ids_map 恒等）"
+  },
+  "depth": {
+    "device": "/dev/shm/yz_depth_shm（float32, 60x106 行优先, 米制光轴 z；unitree_mujoco -o yz 或 publisher --mode yz）",
+    "camera": "d435i_depth（torso_link，pos=(0.01,0.01,0.44)，fovy=58.5953°，HFOV 89.5°，下俯 27°），量程 [0.3, 3.0] m，30 Hz",
+    "self_occlusion": "隐藏机器人全部 geom（yz FixedDepthCamera exclude_self=True）",
+    "pipeline": "最近 3 帧相机帧逐像素中值 -> clip(median*1.05, 0, 3) -> preprocess_depth_z：where(<=0/nan -> 3.0) clamp(0.3,3.0) -> crop[2:,4:-4](58x98) -> 3x3 Gaussian blur(σ=1, reflect) -> bicubic antialias -> 58x87 -> clamp(max 3) -> where(<0.15 -> 3) -> (d-0.3)/2.7 - 0.5",
+    "front_distance": "3x3 中值 -> ROI rows 24:42, cols 28:78 -> 像素 ∈[0.3,3.0] 且 >=20 个 -> numpy 10 分位（否则无效）",
+    "switch_gate": "连续 3 个策略步 dist ∈ [0.3, gate(=0.85)] 且 max-min <= 0.08 -> 触发 climb 并保持 climb_steps(=100) 步"
+  },
+  "control": {
+    "policy_hz": 50.0,
+    "command_tick_hz": 200.0,
+    "joint_drive": "kp/kd 为 11C 定值（SDK 序）；q = clamp(rate_limit(target,des,100/20,0.005), LOW, HIGH)；tau = clip((target - q)*KP, ±EFFORT*0.8)",
+    "tracking_feedback": "若已触发越障且 j=tick/4 ∈ [140,510)：phase = tick 或 min(2199, tick+4*(406-events[2]))（events>=3 时）；gain=0.7 (j<290) / 0.4；des -= clip(gain*K[phase]@err, ±0.2)；err=[quat err(3), q-ref_q(29), gyro-ref_gyro(3), dq-ref_dq(29)]",
+    "heading_trim": "events>=3 且 !active 且 dist>1.15 时 desired[12] += clip(-0.12 + integral + 0.02*err, ±0.25)（err = ((target-6)-yaw+180)%360-180，yaw = yaw_quat - deg(q[12])）"
+  },
+  "sim_scene": {
+    "scene": "scene_g1.xml + 单箱（obstacle yz：size=(1.3463,0.7164,0.7542747)，pos=(1.9439,-0.1354,0.37713735)，quat_wxyz=(-0.7137053,0,0,0.7004449)，顶面 0.7543 m）",
+    "init_pose": "simulate/init_pose_yz.yaml"
+  }
+}

@@ -36,6 +36,10 @@ inline struct SimulationConfig
     //   depth52000 : G1 Depth 52000（InstinctLab transition depth PPO）训练等价箱：
     //          0.4(x 厚) × 10(y 长) × 0.6(z) m，箱心 z=0.055（露出 0.355 m），近边
     //          obstacle_dist（默认 3.0，可用 --obstacle-dist 2.0 复现训练 0.8~2.2 m）
+    //   yf   : yf depth4000 训练箱：1.483×0.704×0.660 m，中心 (2.382,-0.147,0.256)，
+    //          绕 z 旋转 -96.2°，顶面 0.586 m
+    //   yz   : yz G1_A_RC1 单箱：1.346×0.716×0.754 m，中心 (1.944,-0.135,0.377)，
+    //          绕 z 旋转 -88.9°，顶面 0.754 m
     //   field（别名 terrain / php_field）: php_field_terrain.xml 实验室实测障碍场
     //          （缓坡→低平台→台阶到 0.60 m 顶部平台→下行台阶→31 cm 箱；两侧栏杆）
     //   surface4（别名 surface / ground4）: surface4_terrain.xml 四块 2x2 m 地面
@@ -160,7 +164,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("network,n", po::value<std::string>(&config.interface), "DDS network interface; -n eth0")
         ("robot,r", po::value<std::string>(&config.robot), "Robot type; -r go2")
         ("scene,s", po::value<std::filesystem::path>(&config.robot_scene), "Robot scene file; -s scene_terrain.xml")
-        ("obstacle,o", po::value<std::string>(&config.obstacle), "Obstacle/preset: llp | llp_train | php | zx | g1depth | depth52000 | field (aliases: terrain, php_field) | surface4 (aliases: surface, ground4) | none; selects the matching training scene/depth when -s/--depth-stream are not given")
+        ("obstacle,o", po::value<std::string>(&config.obstacle), "Obstacle/preset: llp | llp_train | php | zx | g1depth (alias: dx) | depth52000 | yf | yz | field (aliases: terrain, php_field) | surface4 (aliases: surface, ground4) | none; selects the matching training scene/depth when -s/--depth-stream are not given")
         ("obstacle-dist", po::value<double>(&config.obstacle_dist), "Obstacle near-edge distance from origin (m); --obstacle-dist 3.0")
         ("obstacle-thick", po::value<double>(&config.obstacle_thick), "LLP box thickness (x, m); --obstacle-thick 0.4")
         ("obstacle-length", po::value<double>(&config.obstacle_length), "LLP box length (y, m); --obstacle-length 5.0")
@@ -186,7 +190,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("hold-until-policy", po::value<bool>(&config.hold_until_policy)->default_value(true)->zero_tokens()->implicit_value(true), "keep robot at initial pose until LowCmd kp>0 (default)")
         ("hold-until-policy-ready", po::bool_switch(&config.hold_until_policy_ready), "also wait until the first policy action is written")
         ("headless", po::bool_switch(&config.headless), "skip the interactive viewer rendering loop (depth cameras still run)")
-        ("depth-stream", po::value<std::string>(&config.depth_stream), "render only these depth streams: all|llp|php|g1depth|zx|depth52000 (comma-separated)")
+        ("depth-stream", po::value<std::string>(&config.depth_stream), "render only these depth streams: all|llp|php|g1depth|zx|depth52000|yf|yz (comma-separated)")
         ("sync-pd", po::bool_switch(&config.force_sync), "force synchronous PD for all states (default: automatic per state)")
         ("async-pd", po::bool_switch(&config.force_async), "force the asynchronous 1 kHz DDS bridge for all states")
         ("no-hold", po::bool_switch(&config.no_hold), "do not hold the robot at the initial pose while waiting for a controller")
@@ -215,11 +219,13 @@ inline po::variables_map helper(int argc, char** argv)
     // different robot models and different depth cameras:
     //   zx        : team climb scene (zx_depth, training proxy)
     //   php       : original full-version scene (d435i_depth)
-    //   g1depth   : original scene (g1depth_camera)
+    //   g1depth   : original scene (g1depth_camera); alias dx
     //   field     : original scene (d435i_depth), php_field_terrain.xml 实验室实测障碍场
     //   surface4  : original scene (d435i_depth), surface4_terrain.xml 四块 2x2 m 地面
     //   llp/llp_train: training rev1 model (llp_depth)
     //   depth52000: training rev1 model (depth52000_depth, 48x32 / 3 m / 50 Hz)
+    //   yf        : training rev1 model (yf_depth, 48x32 pinhole fx/fy 30 Hz)
+    //   yz        : original scene (d435i_depth, 106x60 @ 30 Hz, hide robot)
     // An explicit -s / --depth-stream always wins.
     const bool is_field = (config.obstacle == "field" || config.obstacle == "terrain" ||
                            config.obstacle == "php_field");
@@ -228,19 +234,23 @@ inline po::variables_map helper(int argc, char** argv)
     if (!vm.count("scene")) {
         if (config.obstacle == "zx") {
             config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml";
-        } else if (config.obstacle == "php" || config.obstacle == "g1depth" || is_field || is_surface4) {
+        } else if (config.obstacle == "php" || config.obstacle == "g1depth" ||
+                   config.obstacle == "dx" || config.obstacle == "yz" ||
+                   is_field || is_surface4) {
             config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1.xml";
         } else if (config.obstacle == "llp" || config.obstacle == "llp_train" ||
-                   config.obstacle == "depth52000") {
+                   config.obstacle == "depth52000" || config.obstacle == "yf") {
             config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1_rev1.xml";
         }
     }
     if (!vm.count("depth-stream")) {
         if (config.obstacle == "zx") config.depth_stream = "zx";
         else if (config.obstacle == "php" || is_field || is_surface4) config.depth_stream = "php";
-        else if (config.obstacle == "g1depth") config.depth_stream = "g1depth";
+        else if (config.obstacle == "g1depth" || config.obstacle == "dx") config.depth_stream = "g1depth";
         else if (config.obstacle == "llp" || config.obstacle == "llp_train") config.depth_stream = "llp";
         else if (config.obstacle == "depth52000") config.depth_stream = "depth52000";
+        else if (config.obstacle == "yf") config.depth_stream = "yf";
+        else if (config.obstacle == "yz") config.depth_stream = "yz";
         // none: keep the scene's configured depth stream
     }
 

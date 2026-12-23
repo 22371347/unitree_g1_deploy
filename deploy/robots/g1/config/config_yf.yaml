@@ -1,0 +1,125 @@
+# =====================================================================
+#  yf 同学深度策略预设 (config_yf.yaml)
+#  启动(仿真): ./unitree_mujoco -o yf --init-pose ../init_pose_llp.yaml
+#              && ./g1_ctrl -n lo -c config_yf.yaml
+#  启动(实机): 先起深度发布器（--mode yf），再 ./g1_ctrl -c config_yf.yaml
+# =====================================================================
+#  策略来源: depth.zip / depth4000（yf 同学）
+#  资产:
+#   (1) 单 ONNX: config/policy/yf/exported/policy.onnx
+#       input  obs[1,1632] -> output actions[1,29]（CNN 编码器 + Actor 已合并）
+#   (2) 部署参数: config/policy/yf/params/deploy.yaml
+#       （原始版备份 params/package/deploy_orig.yaml）
+#   (3) 深度来源: /dev/shm/yf_depth_shm（float32, 32x48, 行优先, 米制平面 z）
+#       相机: torso_link pos=(0.0576235, 0.01753, 0.42987), 下俯 47.6°
+#             fx=25.2907, fy=28.8648, cx=24, cy=16（fov 87°×58°），30 Hz
+#       仿真由 unitree_mujoco -o yf 发布（raycast 精确内参）；
+#       实机由 scripts/realsense_depth_shm_publisher.py --mode yf 发布
+#
+#  观测 (1632) 单帧: depth_image(48x32=1536) | velocity_command(3)
+#        | projected_gravity(3) | base_ang_vel(3) | joint_pos_rel(29)
+#        | joint_vel_rel(29) | last_action(29)
+#  动作: q_target = default_joint_pos + 1.0 * action（yf 专用关节序，
+#        deploy.yaml 的 joint_ids_map 已给出与硬件序的映射）
+#  ⚠️ 深度归一化: yf 原 deploy.yaml 未写明公式；默认按 PHP/holosoma 同口径
+#     depth_norm: pm0.5  → clip(0.3,3.0) 后 (d-0.3)/2.7 - 0.5 ∈ [-0.5,0.5]
+#     可改 depth_norm: 01（∈[0,1]）或 div3（d/3）做 A/B
+#
+#  按键（Yf 用 id 4，键盘 d）:
+#    键盘 a=Passive b=FixStand c=Velocity d=Yf
+#    手柄 LT+up -> FixStand  RT+A -> Velocity  RB+Y -> Yf  LT+B -> Passive(急停)
+# =====================================================================
+
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Yf
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # yf 深度策略（type: Yf -> State_Yf）
+    Yf:
+      id: 4
+      type: Yf
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      0,0,0,0,0,0,
+      0,0,0,0,0,0,
+      0,0,0,
+      0,0,0,0,0,0,0,
+      0,0,0,0,0,0,0,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Yf: RB + Y.on_pressed
+    kp: [
+      40.179238, 99.098428, 40.179238, 99.098428, 28.501246, 28.501246, 40.179238, 99.098428, 40.179238, 99.098428, 28.501246, 28.501246, 40.179238, 28.501246, 28.501246, 14.250623, 14.250623, 14.250623, 14.250623, 14.250623, 16.778327, 16.778327, 14.250623, 14.250623, 14.250623, 14.250623, 14.250623, 16.778327, 16.778327
+    ]
+    kd: [
+      2.55789, 6.308802, 2.55789, 6.308802, 1.814446, 1.814446, 2.55789, 6.308802, 2.55789, 6.308802, 1.814446, 1.814446, 2.55789, 1.814446, 1.814446, 0.907223, 0.907223, 0.907223, 0.907223, 0.907223, 1.068142, 1.068142, 0.907223, 0.907223, 0.907223, 0.907223, 0.907223, 1.068142, 1.068142
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [-0.312, 0, 0, 0.669, -0.363, 0, -0.312, 0, 0, 0.669, -0.363, 0, 0, 0, 0, 0.2, 0.2, 0, 0.6, 0, 0, 0, 0.2, -0.2, 0, 0.6, 0, 0, 0]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    plant_mode: scene
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Yf: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- yf 深度策略（type: Yf -> State_Yf）----
+  Yf:
+    plant_mode: training
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/yf
+    depth_shm: yf_depth_shm
+    # 深度归一化（yf 原包未写明；默认 PHP/holosoma 口径）: pm0.5 | 01 | div3
+    depth_norm: pm0.5
+    depth_delay_frames: 0     # 训练标注延迟 3~4 控制步（60~80ms），默认不加
+    disable_depth: false      # true -> 喂最远距离（A/B）
+    command_mode: keyboard    # keyboard(摇杆/方向键) | fixed
+    # fixed_cmd: [0.5, 0.0, 0.0]   # command_mode: fixed 时使用
+    # yf deploy.yaml max_orientation_angle = 1.55
+    bad_orientation_limit: 1.55
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

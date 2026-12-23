@@ -44,20 +44,38 @@ struct StreamCfg {
   // Hits closer than this (m) are treated as misses (far sentinel), mirroring
   // the training ray caster's min_distance.  0 = disabled.
   double min_dist;
+  // Exact pinhole raycast (per output pixel using fx/fy/cx/cy).  Used when the
+  // training intrinsics have non-square pixels, which MuJoCo's single-fovy
+  // renderer cannot express (yf depth4000).
+  bool   pinhole_raycast;
+  double fx, fy, cx, cy;
+  // Hide every geom of the robot (pelvis subtree) while rendering (yz's
+  // regression camera excludes self; robot geoms would otherwise be visible).
+  bool   hide_robot;
 };
 
 const StreamCfg kStreams[] = {
     {kShmName,    kCameraName,    kWidth,    kHeight,
-     static_cast<float>(kFar),    kRenderHz,  nullptr, false, 0.0},
+     static_cast<float>(kFar),    kRenderHz,  nullptr, false, 0.0,
+     false, 0.0, 0.0, 0.0, 0.0, false},
     {kLlpShmName, kLlpCameraName, kLlpWidth, kLlpHeight,
-     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link", false, 0.0},
+     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link", false, 0.0,
+     false, 0.0, 0.0, 0.0, 0.0, false},
     {kG1DepthShmName, kG1DepthCameraName, kG1DepthWidth, kG1DepthHeight,
-     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr, false, 0.0},
+     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr, false, 0.0,
+     false, 0.0, 0.0, 0.0, 0.0, false},
     {kZxShmName, kZxCameraName, kZxWidth, kZxHeight,
-     static_cast<float>(kZxFar), kZxRenderHz, nullptr, true, 0.0},
+     static_cast<float>(kZxFar), kZxRenderHz, nullptr, true, 0.0,
+     false, 0.0, 0.0, 0.0, 0.0, false},
     {kDepth52000ShmName, kDepth52000CameraName, kDepth52000Width, kDepth52000Height,
      static_cast<float>(kDepth52000Far), kDepth52000RenderHz, "torso_link", false,
-     kDepth52000MinDist},
+     kDepth52000MinDist, false, 0.0, 0.0, 0.0, 0.0, false},
+    {kYfShmName, kYfCameraName, kYfWidth, kYfHeight,
+     static_cast<float>(kYfFar), kYfRenderHz, nullptr, false, 0.0,
+     true, kYfFx, kYfFy, kYfCx, kYfCy, false},
+    {kYzShmName, kYzCameraName, kYzWidth, kYzHeight,
+     static_cast<float>(kYzFar), kYzRenderHz, nullptr, false, 0.0,
+     false, 0.0, 0.0, 0.0, 0.0, true},
 };
 constexpr int kNumStreams = static_cast<int>(sizeof(kStreams) / sizeof(kStreams[0]));
 
@@ -195,6 +213,47 @@ std::vector<float> CaptureZxProxy(const mjModel* m, const mjData* d, int cam_id,
   return pixels;
 }
 
+// Exact pinhole raycast for streams whose training intrinsics are known
+// (fx/fy/cx/cy).  One ray per output pixel in row-major order (row 0 = top),
+// ray direction in the MuJoCo camera frame:
+//   x = (u + 0.5 - cx) / fx,  y = -(v + 0.5 - cy) / fy,  z = -1
+// Returns optical-axis z in metres (distance * cos = dist / |r|), misses and
+// values beyond the stream far sentinel are written as far_sentinel.
+std::vector<float> CapturePinhole(const mjModel* m, const mjData* d, int cam_id,
+                                  const StreamCfg& cfg) {
+  std::vector<float> out(static_cast<size_t>(cfg.width) * cfg.height,
+                         cfg.far_sentinel);
+  if (cam_id < 0) return out;
+  const mjtNum* position = d->cam_xpos + 3 * cam_id;
+  const mjtNum* rotation = d->cam_xmat + 9 * cam_id;
+  // groups 0/1/2 visible (floor/box in group 0, robot visuals in group 1);
+  // collision-only group 3 excluded.
+  const mjtByte groups[6] = {1, 1, 1, 0, 0, 0};
+  for (int v = 0; v < cfg.height; ++v) {
+    for (int u = 0; u < cfg.width; ++u) {
+      const double rx = (static_cast<double>(u) + 0.5 - cfg.cx) / cfg.fx;
+      const double ry = (static_cast<double>(v) + 0.5 - cfg.cy) / cfg.fy;
+      const double rz = -1.0;
+      const double norm = std::sqrt(rx * rx + ry * ry + 1.0);
+      const double unit[3] = {rx / norm, -ry / norm, rz / norm};
+      mjtNum wd[3];
+      for (int r = 0; r < 3; ++r) {
+        wd[r] = rotation[3 * r] * unit[0] + rotation[3 * r + 1] * unit[1] +
+                rotation[3 * r + 2] * unit[2];
+      }
+      int geom = -1;
+      const mjtNum dist = mj_ray(m, d, position, wd, groups, 1, -1, &geom);
+      double z = (dist >= 0.0) ? (static_cast<double>(dist) / norm)
+                               : cfg.far_sentinel;
+      if (!std::isfinite(z) || z <= 0.0 || z > cfg.far_sentinel)
+        z = cfg.far_sentinel;
+      if (cfg.min_dist > 0.0 && z < cfg.min_dist) z = cfg.far_sentinel;
+      out[static_cast<size_t>(v) * cfg.width + u] = static_cast<float>(z);
+    }
+  }
+  return out;
+}
+
 // Render one stream through its camera and publish to its shm block.
 void PublishOne(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg) {
   mjr_setBuffer(mjFB_OFFSCREEN, &s.con);
@@ -318,6 +377,8 @@ void ConfigureStreams(const std::string& spec) {
     else if (token == "llp" || token == kLlpShmName) mask |= 1u << 1;
     else if (token == "g1depth" || token == kG1DepthShmName) mask |= 1u << 2;
     else if (token == "zx" || token == kZxShmName) mask |= 1u << 3;
+    else if (token == "yf" || token == kYfShmName) mask |= 1u << 5;
+    else if (token == "yz" || token == kYzShmName) mask |= 1u << 6;
     else if (token == "none") { /* nothing */ }
     else std::printf("[depth_camera] WARNING: unknown depth stream '%s'\n", token.c_str());
   }
@@ -406,6 +467,26 @@ void Init(mjModel* m) {
         }
       }
     }
+    if (cfg.hide_robot) {
+      const int pelvis = mj_name2id(m, mjOBJ_BODY, "pelvis");
+      if (pelvis < 0) {
+        std::printf("[depth_camera] WARNING: body 'pelvis' not found for hide_robot stream '%s'\n",
+                    cfg.shm_name);
+      } else {
+        for (int g = 0; g < m->ngeom; ++g) {
+          bool is_robot = false;
+          for (int b = m->geom_bodyid[g]; b > 0; b = m->body_parentid[b]) {
+            if (b == pelvis) { is_robot = true; break; }
+          }
+          if (is_robot) {
+            s.hidden_geoms.push_back(g);
+            s.hidden_groups.push_back(m->geom_group[g]);
+          }
+        }
+        std::printf("[depth_camera] stream '%s': hiding %zu robot geoms (hide_robot)\n",
+                    cfg.shm_name, s.hidden_geoms.size());
+      }
+    }
   }
 
   if (!g_ctx_ready || !g_win) {
@@ -484,7 +565,12 @@ void MaybeUpdate(mjModel* m, mjData* d) {
     if (cfg.proxy_raycast) { PublishZxProxy(m, d, s, cfg); continue; }
     if (!Due(now, s.last, cfg.hz)) continue;
     s.last = now;
-    PublishOne(m, d, s, cfg);
+    if (cfg.pinhole_raycast) {
+      std::vector<float> pixels = CapturePinhole(m, d, s.cam_id, cfg);
+      std::memcpy(s.shm.data(), pixels.data(), pixels.size() * sizeof(float));
+    } else {
+      PublishOne(m, d, s, cfg);
+    }
   }
 }
 

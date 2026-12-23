@@ -1,0 +1,125 @@
+# =====================================================================
+#  yz 同学策略预设 (config_yz.yaml)
+#  启动(仿真): ./unitree_mujoco -o yz --init-pose ../init_pose_yz.yaml
+#              && ./g1_ctrl -n lo -c config_yz.yaml
+#  启动(实机): 先起深度发布器（--mode yz），再 ./g1_ctrl -c config_yz.yaml
+# =====================================================================
+#  策略来源: G1_A_RC1_SIM.zip / G1_A_RC1（yz 同学，固定档单箱越障）
+#  资产:
+#   (1) 双 ONNX: config/policy/yz/exported/{walk,climb}.onnx
+#       input obs[1,96] + student_depth[1,1,58,87] -> actions[1,29]
+#   (2) 参数/反馈表: config/policy/yz/params/{feedback.npz, *.json}；
+#       参考脚本: params/package/*.py（auto_core / feedback / heading / 11C 等）
+#   (3) 深度来源: /dev/shm/yz_depth_shm（106x60 原始平面 z，30Hz；复用 PHP/d435i
+#       相机口径）: 最近 3 帧中值 -> *1.05 -> clip(0,3) -> PHP 预处理
+#       (crop+blur+resize+归一化 (d-0.3)/2.7-0.5 -> 58x87)
+#       仿真由 unitree_mujoco -o yz 发布（渲染时隐藏机器人自身几何）；
+#       实机由 scripts/realsense_depth_shm_publisher.py --mode yz 发布
+#
+#  控制: 50 Hz 策略（walk/climb 自动切换）+ 200 Hz PD + 前馈 tau
+#    - 前方距离 dist = 60x106 z 图 3x3 中值 ROI(rows24:42, cols28:78) 10 分位
+#    - 连续 3 次 0.3<=dist<=0.85 且极差<=0.08 -> 切 climb 100 策略步
+#    - 进入后 140~510 策略步内应用 feedback.npz 线性反馈修正（前/后增益 0.7/0.4）
+#    - target 斜率限幅 20->100 rad/s、关节软限位、超限部分给前馈 tau（EFFORT*0.8）
+#
+#  按键（Yz 用 id 4，键盘 d）:
+#    键盘 a=Passive b=FixStand c=Velocity d=Yz
+#    手柄 LT+up -> FixStand  RT+A -> Velocity  RB+Y -> Yz  LT+B -> Passive(急停)
+# =====================================================================
+
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Yz
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # yz 单箱越障策略（type: Yz -> State_Yz）
+    Yz:
+      id: 4
+      type: Yz
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      0,0,0,0,0,0,
+      0,0,0,0,0,0,
+      0,0,0,
+      0,0,0,0,0,0,0,
+      0,0,0,0,0,0,0,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Yz: RB + Y.on_pressed
+    kp: [
+      40.179238, 99.098428, 40.179238, 99.098428, 28.501246, 28.501246, 40.179238, 99.098428, 40.179238, 99.098428, 28.501246, 28.501246, 40.179238, 28.501246, 28.501246, 14.250623, 14.250623, 14.250623, 14.250623, 14.250623, 16.778327, 16.778327, 14.250623, 14.250623, 14.250623, 14.250623, 14.250623, 16.778327, 16.778327
+    ]
+    kd: [
+      2.55789, 6.308802, 2.55789, 6.308802, 1.814446, 1.814446, 2.55789, 6.308802, 2.55789, 6.308802, 1.814446, 1.814446, 2.55789, 1.814446, 1.814446, 0.907223, 0.907223, 0.907223, 0.907223, 0.907223, 1.068142, 1.068142, 0.907223, 0.907223, 0.907223, 0.907223, 0.907223, 1.068142, 1.068142
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [-0.312, 0, 0, 0.669, -0.363, 0, -0.312, 0, 0, 0.669, -0.363, 0, 0, 0, 0, 0.2, 0.2, 0, 0.6, 0, 0, 0, 0.2, -0.2, 0, 0.6, 0, 0, 0]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    plant_mode: scene
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Yz: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- yz 固定档单箱越障策略（type: Yz -> State_Yz）----
+  Yz:
+    plant_mode: training
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/yz
+    depth_shm: yz_depth_shm
+    gate: 0.85                # 进城距离门限（0.3~gate 有效）
+    climb_steps: 100          # climb 策略持续策略步（2 s）
+    depth_gain: 1.05          # z60 *= 1.05（yz 训练/回归口径）
+    depth_median: 3           # 最近 N 帧相机帧逐像素中值
+    depth_delay_frames: 0     # 深度延迟（策略步）
+    walk_gait: [0.4, 0.4, 0.583333]    # walk 模型 3 维指令（vx, walk_norm, step_norm）
+    climb_gait: [0.4, 0.4, 0.583333]   # climb 模型 3 维 gait
+    feedback_gains: [0.7, 0.4]         # 前/后段反馈增益
+    effort_fraction: 0.8               # 前馈 tau 饱和 = EFFORT * fraction（<=0.8）
+    # heading_target_deg: null          # 平地转向测试可填 -15/-10/0/10/15
+    bad_orientation_limit: 0           # 0 = 关闭（yz 无姿态保护检查）
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

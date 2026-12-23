@@ -7,6 +7,9 @@
     --mode g1depth    /dev/shm/g1depth_depth_shm  float32[60][106]  10 Hz  (State_G1Depth)
     --mode zx         /dev/shm/zx_depth_shm       float32[32][48]   30 Hz  (State_Zx)
     --mode depth52000 /dev/shm/depth52000_shm     float32[32][48]   30 Hz  (State_Depth52000)
+    --mode yf         /dev/shm/yf_depth_shm       float32[32][48]   30 Hz  (State_Yf, 非方形 fov 87x58)
+    --mode yz         /dev/shm/yz_depth_shm       float32[60][106]  30 Hz  (State_Yz)
+    --mode dx         == g1depth 别名（dx 同学 G1_new_URDF_training_review == G1Depth 24801）
 
 公共契约：
     - 行主序，**行 0 = 画面顶部**
@@ -62,7 +65,7 @@ import numpy as np
 
 
 # ============================================================================
-# 五套训练契约（必须与 simulate/src/depth_camera.h + 对应场景 XML 保持一致）
+# 七套训练契约（必须与 simulate/src/depth_camera.h + 对应场景 XML 保持一致）
 # ============================================================================
 @dataclass(frozen=True)
 class Contract:
@@ -78,6 +81,7 @@ class Contract:
     default_win: int  # 降采样源窗口边长默认值
     pitch_deg: float  # 训练相机相对躯干下俯角（仅用于 --mount-pitch 换算）
     policy: str       # 消费端状态
+    fovx_deg: float = 0.0  # >0 时用独立水平 FOV（非方形像素，如 yf: 87x58）
 
 
 CONTRACTS = {
@@ -93,7 +97,17 @@ CONTRACTS = {
     #   48x32，fovy 70°，下俯 34°，量程 3.0 m（策略侧 clip(0,3)/3），min_distance 0.05
     "depth52000": Contract("depth52000", "/dev/shm/depth52000_shm", 48, 32, 70.0,
                            0.05, 3.0, 30.0, 30, 13, 34.0, "State_Depth52000"),
+    # yf depth4000：48x32，非方形内参 fx=25.2907 / fy=28.8648 => fovx 87° / fovy 58°，
+    # 下俯 47.6°，量程 3.0 m（状态侧 clip(0.3,3.0) 后归一化）
+    "yf": Contract("yf", "/dev/shm/yf_depth_shm", 48, 32, 58.0,
+                   0.3, 3.0, 30.0, 30, 13, 47.6, "State_Yf", fovx_deg=87.0),
+    # yz G1_A_RC1：复用 PHP 106x60 相机契约，30 Hz（状态侧再取 3 帧中值）
+    "yz": Contract("yz", "/dev/shm/yz_depth_shm", 106, 60, 58.5953,
+                   0.3, 3.0, 30.0, 30, 5, 27.0, "State_Yz"),
 }
+# dx 同学（G1_new_URDF_training_review）：与 g1depth 是同一 ONNX/同一契约，
+# 仅作方便记忆的别名（config_dx.yaml / --mode dx）。
+CONTRACTS["dx"] = CONTRACTS["g1depth"]
 DEFAULT_MODE = "php"
 
 
@@ -128,14 +142,18 @@ def build_mapper(fx: float, fy: float, cx: float, cy: float,
     返回 (su, sv, z_scale, in_fov, proj_x, proj_y)。
     """
     w, h = con.width, con.height
-    f_t = (h * 0.5) / np.tan(np.radians(con.fovy_deg) * 0.5)
+    f_t_y = (h * 0.5) / np.tan(np.radians(con.fovy_deg) * 0.5)
+    if con.fovx_deg > 0.0:
+        f_t_x = (w * 0.5) / np.tan(np.radians(con.fovx_deg) * 0.5)
+    else:
+        f_t_x = f_t_y
     cx_t = (w - 1) * 0.5
     cy_t = (h - 1) * 0.5
 
     u, v = np.meshgrid(np.arange(w, dtype=np.float64),
                        np.arange(h, dtype=np.float64))
-    ray_t = np.stack([(u - cx_t) / f_t,
-                      (v - cy_t) / f_t,
+    ray_t = np.stack([(u - cx_t) / f_t_x,
+                      (v - cy_t) / f_t_y,
                       np.ones_like(u)], axis=-1)
 
     rd = euler_rpy_deg(d_roll, d_pitch, d_yaw)
@@ -263,7 +281,7 @@ def parse_args():
     p = argparse.ArgumentParser(
         description="G1 D435i depth -> /dev/shm/<mode shm> (multi-contract publisher)")
     p.add_argument("--mode", choices=sorted(CONTRACTS.keys()), default=DEFAULT_MODE,
-                   help="目标训练契约（默认 php；llp/g1depth/zx/depth52000 见 README §4.3.5）")
+                   help="目标训练契约（默认 php；llp/g1depth/zx/depth52000/yf/yz 见 README §4.3.5）")
     p.add_argument("--shm", default=None,
                    help="覆盖 shm 路径（默认按 mode 选择）")
     # 实机源流参数
@@ -359,6 +377,8 @@ def run_self_test() -> int:
         ("g1depth", 0.0),
         ("zx", 0.0), ("zx", 9.0),
         ("depth52000", 0.0), ("depth52000", 9.0),
+        ("yf", 0.0), ("yf", 9.0),
+        ("yz", 0.0), ("yz", 9.0),
     ]
     for mode, d_pitch in cases:
         con = CONTRACTS[mode]

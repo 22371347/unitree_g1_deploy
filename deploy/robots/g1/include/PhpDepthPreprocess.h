@@ -105,7 +105,44 @@ inline void resize_bicubic_aa(const std::vector<float>& in, int in_h, int in_w,
     }
 }
 
-inline void preprocess_depth(const std::vector<float>& raw, std::vector<float>& out_norm)
+// 3x3 Gaussian blur（sigma=1.0，reflect padding，与 yz preprocess_depth_z 的
+// gaussian_blur=(3,1.0) 一致：crop 之后、resize 之前）。
+inline void gaussian_blur3_reflect(const std::vector<float>& in, int h, int w,
+                                   std::vector<float>& out)
+{
+    const double w1 = 0.6065306597126334;
+    const double w0 = 1.0;
+    const double s = 2.0 * w1 + w0;
+    const double k1 = w1 / s;   // ±1 权重
+    const double k0 = w0 / s;   // 0 权重
+    auto refl = [](int i, int n) {
+        while (i < 0) i = -i;
+        while (i >= n) i = 2 * (n - 1) - i;
+        return i;
+    };
+    out.assign(static_cast<size_t>(h) * w, 0.0f);
+    for (int y = 0; y < h; ++y) {
+        const int ym = refl(y - 1, h);
+        const int yp = refl(y + 1, h);
+        for (int x = 0; x < w; ++x) {
+            const int xm = refl(x - 1, w);
+            const int xp = refl(x + 1, w);
+            const double v = k0 * k0 * in[static_cast<size_t>(y) * w + x] +
+                             k0 * k1 * (in[static_cast<size_t>(y) * w + xm] +
+                                        in[static_cast<size_t>(y) * w + xp]) +
+                             k1 * k0 * (in[static_cast<size_t>(ym) * w + x] +
+                                        in[static_cast<size_t>(yp) * w + x]) +
+                             k1 * k1 * (in[static_cast<size_t>(ym) * w + xm] +
+                                        in[static_cast<size_t>(ym) * w + xp] +
+                                        in[static_cast<size_t>(yp) * w + xm] +
+                                        in[static_cast<size_t>(yp) * w + xp]);
+            out[static_cast<size_t>(y) * w + x] = static_cast<float>(v);
+        }
+    }
+}
+
+inline void preprocess_depth(const std::vector<float>& raw, std::vector<float>& out_norm,
+                             bool apply_gaussian_blur = false)
 {
     std::vector<float> crop(static_cast<size_t>(CROP_H) * CROP_W);
     for (int y = 0; y < CROP_H; ++y) {
@@ -117,8 +154,14 @@ inline void preprocess_depth(const std::vector<float>& raw, std::vector<float>& 
             crop[static_cast<size_t>(y) * CROP_W + x] = v;
         }
     }
+    std::vector<float> blurred;
+    const std::vector<float>* src = &crop;
+    if (apply_gaussian_blur) {
+        gaussian_blur3_reflect(crop, CROP_H, CROP_W, blurred);
+        src = &blurred;
+    }
     std::vector<float> rs;
-    resize_bicubic_aa(crop, CROP_H, CROP_W, rs, OUT_H, OUT_W);
+    resize_bicubic_aa(*src, CROP_H, CROP_W, rs, OUT_H, OUT_W);
     out_norm.resize(static_cast<size_t>(OUT_H) * OUT_W);
     for (size_t i = 0; i < rs.size(); ++i) {
         float d = std::min(rs[i], FAR);

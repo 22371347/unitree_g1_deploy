@@ -313,7 +313,9 @@ cd deploy/robots/g1/build
 > 不传 `-s`/`--depth-stream` 时由 `-o` 自动选；`-s`/`--depth-stream` 显式优先。
 > `-o` 必须和 `-c` 的 config 匹配：config_zx → 默认或 `-o zx`；config_llp → `-o llp_train`；
 > config_llp_loco 平地 → `-o llp --obstacle-dist 20`；config_php → `-o php`；
-> config_g1depth → `-o g1depth`；config_depth52000 → `-o depth52000`。
+> config_g1depth / config_dx → `-o g1depth --init-pose ../init_pose_llp.yaml`（`-o dx` 为别名，均放 24801 训练箱）；
+> config_depth52000 → `-o depth52000`；
+> config_yf → `-o yf`；config_yz → `-o yz --init-pose ../init_pose_yz.yaml`。
 > 用 `-o llp` 跑 config_zx 会切到 rev1 场景/llp 深度，Zx 策略
 > 拿不到 zx_depth 会倒，这是预设不匹配，不是链路故障。
 > 机器人在 FixStand 位姿先保持；按 `b` 的 FixStand 固定 PD 可能倒（已确认属正常现象）。
@@ -329,8 +331,8 @@ cd deploy/robots/g1/build
 > 加上 `-c`：`./g1_ctrl -n lo -c config_php.yaml`。
 
 **`-o` 预设置（同时选场景/模型/深度/障碍物）**：全版本的场景各自带的深度相机不同：
-Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP/G1Depth 用 `scene_g1.xml`
-（d435i_depth / g1depth_camera）、LLP 用 `scene_g1_rev1.xml`（llp_depth）。`-o` 预设选择如下：
+Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP/G1Depth/Yz 用 `scene_g1.xml`
+（d435i_depth / g1depth_camera）、LLP/Yf/Depth52000 用 `scene_g1_rev1.xml`（llp_depth / yf_depth / depth52000_depth）。`-o` 预设选择如下：
 不传 `-s`/`--depth-stream` 时自动应用；显式 `-s`/`--depth-stream` 优先。
 
 | `-o`（或默认） | robot_scene | depth_stream | 障碍物 |
@@ -341,7 +343,9 @@ Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP/G1Depth 用 `scene_g1.xml`
 | `llp_train` | `scene_g1_rev1.xml` | `llp` | LLP 训练摆放 |
 | `depth52000` | `scene_g1_rev1.xml` | `depth52000` | Depth 52000 训练等价箱（0.4×10×0.6，露出 0.355 m，近边 `--obstacle-dist`） |
 | `php` | `scene_g1.xml` | `php` | PHP 单块越障箱（`php_obstacle_box.xml`） |
-| `g1depth` | `scene_g1.xml` | `g1depth` | PHP 单块越障箱（`php_obstacle_box.xml`） |
+| `g1depth`（别名 `dx`） | `scene_g1.xml` | `g1depth` | G1Depth/dx 训练等价箱（0.4×10×0.6 m，箱心 z=0.055 → 顶 0.355 m，近边 8.017 m，y=−0.118 m） |
+| `yf` | `scene_g1_rev1.xml` | `yf` | yf depth4000 训练箱（`deploy.yaml box`：1.483×0.704×0.660 m，中心 (2.382,-0.147,0.256)，顶面 0.586 m，yaw −96.2°） |
+| `yz` | `scene_g1.xml` | `yz` | yz G1_A_RC1 单箱（`singlebox_m0.xml`：1.346×0.716×0.754 m，中心 (1.944,-0.135,0.377)，顶面 0.754 m） |
 | `field`（别名 `terrain` / `php_field`） | `scene_g1.xml` | `php` | 实验室实测障碍场（`php_field_terrain.xml`：缓坡 + 平台 + 台阶 + 栏杆） |
 | `surface4`（别名 `surface` / `ground4`） | `scene_g1.xml` | `php` | 四块 2×2 m 地面（沿 +x：草坪 x1-3 → 沙袋 x3-5 → 沙地 x5-7 → 碎石 x7-9） |
 | `none` | 保持当前场景 | 保持当前深度 | 关掉运行期障碍物 |
@@ -352,9 +356,11 @@ cd simulate/build
 ./unitree_mujoco -o llp                                   # LLP rev1 场景 + llp 深度（近边 3.0 m）
 ./unitree_mujoco -o llp --obstacle-dist 20.0               # LLP 平地（箱体放远）
 ./unitree_mujoco -o llp_train                              # LLP 训练箱（rev1）
-./unitree_mujoco -o depth52000                 # Depth52000 训练模型 + 48x32 深度（近边 3.0 m，可用 --obstacle-dist 2.0）
+./unitree_mujoco -o depth52000                            # Depth52000 训练模型 + 48x32 深度（近边 3.0 m，可用 --obstacle-dist 2.0）
+./unitree_mujoco -o yf --init-pose ../init_pose_llp.yaml   # yf depth4000：rev1 场景 + yf 深度（48x32 pinhole）+ 训练箱
+./unitree_mujoco -o yz --init-pose ../init_pose_yz.yaml    # yz G1_A_RC1：scene_g1 + yz 深度（106x60）+ 单箱
 ./unitree_mujoco -o php                                   # PHP 场景 + d435i_depth
-./unitree_mujoco -o g1depth                               # G1Depth 场景 + g1depth_camera
+./unitree_mujoco -o g1depth --init-pose ../init_pose_llp.yaml  # G1Depth/dx：scene_g1 + g1depth_camera + 24801 训练箱（0.4×10×0.6，近边 8.017 m）
 ./unitree_mujoco -o field                                 # 实验室实测障碍场（缓坡/台阶/平台/栏杆）+ d435i_depth
 ./unitree_mujoco -o surface4                              # 简易四块 2x2 m 地面（草坪/沙袋/沙地/碎石）+ d435i_depth
 ```
@@ -366,6 +372,14 @@ cd simulate/build
   完全等价）。改尺寸/距离后深度图里的障碍位置会同步变化，可用来测不同起手距离。
 - 参数写在 `simulate/config.yaml` 的 `obstacle / obstacle_dist / obstacle_thick /
   obstacle_length / obstacle_height`；尺寸/距离等仍可用命令行微调。
+- **碰撞/穿模**：MuJoCo 3.x 把静态 body 的碰撞 BVH/AABB 缓存在模型里，运行时改 `geom_pos/size/quat`
+  后若不同步重建，宽相位会继续用编译期旧 AABB 裁剪候选对 → 抬高/旋转/移动后的箱体根本不参与碰撞
+  （表现为机器人直接穿模）。`obstacle.h` 现在每次 `Apply` 都调用 `RefreshStaticBvh` 重建静态 BVH +
+  同步 `geom_aabb`，对 `yz`/`yf`/`llp_train`/`g1depth`/`dx` 等都生效。
+- **朝向/长宽**：MuJoCo 3.x 用 `geom_sameframe` 缓存“geom 是否与 body 共朝向”的快速路径；只写
+  `geom_quat` 而不把它置 `mjSAMEFRAME_NONE` 时，kinematics/渲染会用旧朝向（yz/yf 箱体长宽看起来就反了）。
+  `PlaceBoxPose` 现在先清 `geom_sameframe`，旋转生效：yz 世界尺寸约 x 0.75 × y 1.35 m、yf 约 x 0.86 × y 1.55 m，
+  **长边横向正对机器人**。
 
 
 > [!NOTE]
@@ -445,7 +459,8 @@ cd simulate/build
 - **深度**：`48×64`（H×W，行优先、顶行在前），米制 `clip(0,5)/5`，30Hz 更新。
   仿真侧由 `scene_g1_rev1.xml` 的 `<camera name="llp_depth">`（torso_link，下俯 34°，fovy 70°）
   渲染并写入 `/dev/shm/llp_depth_shm`；**与 PHP 的 `d435i_depth`/`depth_raw_shm` 并存**，互不影响。
-  默认仿真只渲染 llp 流；PHP/G1Depth/ZX 需显式 `--depth-stream php|g1depth|zx`；
+  默认仿真只渲染 llp 流；PHP/G1Depth/ZX/Depth52000/Yf/Yz 需显式
+  `--depth-stream php|g1depth|zx|depth52000|yf|yz`（或直接用 `-o` 预设一并切换）；
   Zx 还需按上文把 `robot_scene` 改为 `scene_climb_v2_zx.xml`、`obstacle` 改为 `none`。
   实机换成同契约（64×48 float32 米制、顶行在前）的真深度源即可。
 - **速度指令**：直接用摇杆（`vx=ly, vy=-lx, wz=-rx`，范围见 deploy.yaml 的 `commands`）。
@@ -565,6 +580,125 @@ python3 scripts/llp_depth_viewer.py --shm depth52000_shm --width 48 --height 32 
   （俯视相机应满足 `bot < top`）。
 - 实测深度噪声 / 延迟可按需打开（默认关闭，与包 README 一致：「实机或 MuJoCo 推理不用主动加入训练噪声」）。
 
+#### 4.2.3 yz 同学策略（G1_A_RC1_SIM，预设 `config_yz.yaml`，State_Yz，键盘 `d` 进入）
+
+yz 包是**固定档单箱越障**方案：同一套 96 维本体观测 + 58×87 深度，walk / climb 两个 ONNX
+按前方距离**自动切换**，200 Hz PD + 前馈力矩（不走 ManagerBasedRLEnv），因此使用独立的
+`State_Yz`。
+
+- **资产**：`config/policy/yz/`
+  - `exported/walk.onnx`（model_23000_v1_96）、`exported/climb.onnx`（dst96_res6_a7it40）：
+    输入 `obs[1,96]` + `student_depth[1,1,58,87]` → `actions[1,29]`
+  - `params/feedback.npz`：跟踪反馈表 `K[2200,29,64]`（已 clip ±10）、`ref[2200,65]`、`target[2200,29]`
+  - `params/start.npz`（`simulate/init_pose_yz.yaml` 由 qpos 生成）、`singlebox_m0.xml`、
+    `bindings.json`、两个 model json；原始代码快照在 `params/package/`（11C / auto_core /
+    feedback / heading / g1_shadow）
+  - `params/deploy_spec.json`：契约与哈希清单
+- **观测（96）**：`projected_gravity(3) | base_ang_vel(3) | joint_pos - default(29) | joint_vel(29)
+  | last_action(29) | gait(3)`；gait = `[vx=0.4, walk_norm=0.4, step_norm=0.583333]`
+  （walk/climb 默认相同，可在 config 改 `walk_gait` / `climb_gait`）。**不读速度指令**（没有 command 观测）。
+- **关节序**：policy 序 = SDK 硬件序（`joint_ids_map` 恒等）；`default_q` / `KP` / `KD` /
+  `LOW/HIGH` / `EFFORT` 全部取自 11C 与原包 metadata。
+- **控制回路**：50 Hz 策略 / 200 Hz 指令（`q = clamp(rate_limit(target,des,100(越障中)/20,0.005), LOW, HIGH)`，
+  `tau = clip((target - q)*KP, ±EFFORT*0.8)`，`kp/kd = 11C 定值`）。
+  - 切换：连续 3 个策略步 `dist ∈ [0.3, gate(0.85)]` 且 `max−min ≤ 0.08` → 触发 climb 并保持
+    `climb_steps(100)` 步；`dist` = 60×106 深度 3×3 中值 → ROI（行 24:42，列 28:78）→
+    像素 ∈[0.3,3.0] 且 ≥20 个 → 10 分位（否则无效）。
+  - 越障反馈跟踪：触发后 `j = tick/4 ∈ [140,510)` 时用 `feedback.npz` 的 `K/ref` 修正
+    （`gain 0.7 / j≥290 时 0.4`，修正限幅 ±0.2；`events≥3` 时相位对齐到 `min(2199, tick+4*(406−events[2]))`）。
+  - 航向修正：`events≥3` 且非 climb 且 `dist>1.15` 时给 `desired[12]`（腰 yaw）加 ±0.25 内偏置。
+- **深度**：`106×60` 米制**平面 z 深度**（`/dev/shm/yz_depth_shm`），与 PHP 同一训练相机
+  （`d435i_depth`：torso (0.01,0.01,0.44)，下俯 27°，fovy 58.5953°，HFOV 89.5°），30 Hz，量程 [0.3,3.0]。
+  相机**排除机器人自身**（yz 回归用 `FixedDepthCamera(exclude_self=True)`，仿真渲染时隐藏
+  全部机器人 geom）。状态侧预处理与原包逐项一致：最近 3 帧相机帧逐像素中值 →
+  `clip(median*1.05, 0, 3)` → `where(≤0/nan→3)` → `clamp(0.3,3.0)` → crop `[2:,4:-4]`(58×98) →
+  3×3 高斯模糊（σ=1，reflect）→ 双三次抗锯齿 → 58×87 → `clamp(max 3)` → `<0.15→3` →
+  `(d−0.3)/2.7−0.5`。
+- **配置项**（`config_yz.yaml` 的 `FSM.Yz`）：`policy_dir`、`depth_shm`、`gate`、`climb_steps`、
+  `depth_gain`、`depth_median`、`depth_delay_frames`、`walk_gait`/`climb_gait`、`feedback_gains`、
+  `effort_fraction`（≤0.8）、`heading_target_deg`（可选，平地转向测试）、`bad_orientation_limit`（0=关闭）。
+
+```bash
+# 终端1：scene_g1 + yz 深度（106x60 @ 30Hz，隐藏机器人）+ 单箱 + yz 起始姿态
+cd ~/g1_ws/unitree_rl_mjlab/simulate/build
+./unitree_mujoco -o yz --init-pose ../init_pose_yz.yaml
+
+# 终端2：按 d 进 Yz（无需方向键/速度指令，walk→climb 自动切换）
+cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
+./g1_ctrl -n lo -c config_yz.yaml
+
+# 终端3（可选）：看策略同源深度
+cd ~/g1_ws/unitree_rl_mjlab
+python3 scripts/llp_depth_viewer.py --shm yz_depth_shm --width 106 --height 60 --max-range 3.0
+```
+
+- 进入日志：`[State_Yz] loaded walk/climb ONNX + feedback.npz (K=2200x29x64, ref=2200x65) ...`、
+  `[State_Yz] attached depth shm 'yz_depth_shm' (106x60 float32).`；
+  遥测（10 Hz）：`[State_Yz] hz=50.0 mode=walk|climb tick=... remaining=... events=... dist=... depth=1 |a|max=... |ff|max=...`；
+  触发越障时打印 `[State_Yz] vault trigger: events=... dist=... tick=...`。
+- 注：`init_pose_yz.yaml` 只含 pelvis 位置 + 29 关节角；`start.npz` 里约 2.6° 的根 yaw
+  未写入（init-pose 不支持），影响可忽略。
+
+#### 4.2.4 yf 同学策略（depth.zip / depth4000，预设 `config_yf.yaml`，State_Yf，键盘 `d` 进入）
+
+- **资产**：`config/policy/yf/`
+  - `exported/policy.onnx`：单 ONNX（CNN 编码器 + Actor 已合并），`obs[1,1632] -> actions[1,29]`
+  - `params/deploy.yaml`：yf 专用关节序 `joint_ids_map`、PD / q_default、指令范围、7 项观测
+    （原包同名观测已改为 `yf_depth_image` / `yf_velocity_command`；原文件在 `params/package/deploy_orig.yaml`）
+  - `params/deploy_spec.json`：契约与 sha256 清单
+- **观测（1632）**：`depth_image(48×32=1536) | velocity_command(3) | projected_gravity(3)
+  | base_ang_vel(3) | joint_pos_rel(29) | joint_vel_rel(29) | last_action(29)`（单帧，无本体历史）
+- **动作**：`q_target = default_joint_pos + 1.0 * action`（yf 专用关节序，与 llp/zx 的 P1 不同），50 Hz。
+- **深度**：`48×32` 米制平面 z，**非方形内参** `fx=25.2907, fy=28.8648, cx=24, cy=16`
+  （fovx 87° × fovy 58°，下俯 47.6°，torso 位置 `(0.0576235, 0.01753, 0.42987)`），30 Hz，量程 [0.3,3.0]。
+  因 MuJoCo 单个 fovy 无法表达 `fx≠fy` 的非方形像素，仿真侧该流改用**逐像素 pinhole raycast**
+  （`/dev/shm/yf_depth_shm`，`-o yf`）；实机侧 `realsense_depth_shm_publisher.py --mode yf`。
+  > ⚠️ **待与 yf 确认**：原包未写明深度归一化公式，本仓默认按 PHP/holosoma 口径
+  > `clip(0.3,3.0) → (d−0.3)/2.7−0.5`（`config_yf.yaml` 的 `depth_norm: pm0.5`；
+  > 可切换 `01` / `div3` 做 A/B）。另外原包标注「调用方补 3~4 个控制步的训练延迟」，
+  > 默认 `depth_delay_frames: 0` 未加，需要复现时再设 3 或 4。
+- **速度指令**：摇杆 / 方向键（`vx=ly, vy=-lx, wz=-rx`，范围 `x/y ±0.5, wz ±1`）；
+  训练主分布 `x∈[0,0.5], y=0, wz=0`，`deploy.yaml` 的 `fixed_command=[0.5,0,0]`；
+  可用 `--cmd 0.5 0 0` 或 `config_yf.yaml` 的 `command_mode: fixed` 复现。
+- **配置项**（`config_yf.yaml` 的 `FSM.Yf`）：`policy_dir`、`depth_shm`、`depth_norm`（`pm0.5|01|div3`）、
+  `depth_delay_frames`、`disable_depth`、`command_mode`（`keyboard|fixed`）、`fixed_cmd`、
+  `bad_orientation_limit`（deploy.yaml `max_orientation_angle=1.55`）。
+
+```bash
+# 终端1：rev1 场景 + yf 深度（48x32 pinhole）+ yf 训练箱
+cd ~/g1_ws/unitree_rl_mjlab/simulate/build
+./unitree_mujoco -o yf --init-pose ../init_pose_llp.yaml
+
+# 终端2：按 d 进 Yf；方向键/摇杆给速度（或 --cmd 0.5 0 0）
+cd ~/g1_ws/unitree_rl_mjlab/deploy/robots/g1/build
+./g1_ctrl -n lo -c config_yf.yaml
+# ./g1_ctrl -n lo -c config_yf.yaml --cmd 0.5 0 0   # 训练主分布前向 0.5 m/s
+
+# 终端3（可选）：看策略同源深度
+cd ~/g1_ws/unitree_rl_mjlab
+python3 scripts/llp_depth_viewer.py --shm yf_depth_shm --width 48 --height 32 --max-range 3.0
+```
+
+- 进入日志：`[State_Yf] attached depth shm 'yf_depth_shm' (48x32 float32).`、
+  `[State_Yf] obs dim OK: 1632`；若 shm 尺寸不符会报 size mismatch 并喂最远深度。
+
+#### 4.2.5 dx 同学策略（G1_new_URDF_training_review，预设 `config_dx.yaml`）
+
+dx 包 `G1_new_URDF_training_review_20261208` 经核对与仓库已有 `G1Depth`（24801）是**同一份模型**
+（`depth_backbone.onnx` / `student.onnx` 的 sha256 完全一致），因此不需要新状态：
+
+- `config_dx.yaml` = `config_g1depth.yaml` 的副本（仅改文件头注释与标注），`type: G1Depth`，键盘 `d` 进入。
+- 仿真（训练等价障碍）：`./unitree_mujoco -o g1depth --init-pose ../init_pose_llp.yaml`（或 `-o dx`）。
+  `-o g1depth` / `-o dx` 现在摆的是 24801 的**训练越障箱**：0.4×10×0.6 m、箱心 z=0.055（顶面 0.355 m）、
+  近边 8.017 m、横向偏置 y=−0.118 m（等价训练世界 robot=(-6.517, 0.618, 0.770)、box near x=1.5、y=0.5；
+  与此前误用的 PHP 单块窄箱不同）。训练/审阅包仿真验收用世界 +X 1 m/s 指令：可设 `command_mode: world_x`，
+  或 stick 模式加 `--cmd 1.0 0 0`。
+- 控制：`./g1_ctrl -n lo -c config_dx.yaml`（按 `d` 进 G1Depth）。
+  **倾角安全终止已在代码里关闭**：`State_G1Depth` 此前总会注册 `bad_orientation`（缺省 1.0 rad，`<=0` 也不关闭），
+  翻越时误切 Passive 摔倒；现与 `State_Zx`/`State_Yz` 同口径：缺省 0（不注册检查），仅显式 `>0` 才启用，
+  `config_dx.yaml` / `config_g1depth.yaml` 均设 `bad_orientation_limit: 0`。
+- 实机深度发布器：`--mode g1depth`（或别名 `--mode dx`）。
+
 
 
 
@@ -620,11 +754,11 @@ tmux new -s 1
 > 在机器人板载计算机内运行 `g1_ctrl` 时无需指定网络参数（使用默认 DDS 配置）。
 > 若在 PC 上做仿真则使用 `-n lo`；若 PC 通过网口直连机器人运行，则改用对应网卡名（如 `-n enp5s0`，用 `ifconfig` 查看）。
 
-**4.3.5 深度感知策略的实机深度链路（PHP / LLP / G1Depth / ZX / Depth52000，实机必做）**
+**4.3.5 深度感知策略的实机深度链路（PHP / LLP / G1Depth / ZX / Depth52000 / Yf / Yz，实机必做）**
 
-PHP / LLP / G1Depth / ZX / Depth52000 都是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/<shm>`」的发布器在跑
-（同一脚本用 `--mode` 选择契约，默认 `php`）。否则对应 `State_*` 找不到该 shm 时只会打一条 warning，
-然后把整幅深度填成全远场（PHP/G1Depth/Depth52000 = 3.0 m，LLP/ZX = 5.0 m）——策略等于蒙眼，
+PHP / LLP / G1Depth / ZX / Depth52000 / Yf / Yz 都是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/<shm>`」的发布器在跑
+（同一脚本用 `--mode` 选择契约，默认 `php`；`dx` 是 `g1depth` 的别名）。否则对应 `State_*` 找不到该 shm 时只会打一条 warning，
+然后把整幅深度填成全远场（PHP/G1Depth/Depth52000/Yf/Yz = 3.0 m，LLP/ZX = 5.0 m）——策略等于蒙眼，
 表现为「站着不动 / 步态迟钝 / 对着台阶直接撞上去」。PHP 的日志自查：
 
 ```
@@ -660,41 +794,47 @@ PHP / LLP / G1Depth / ZX / Depth52000 都是**深度感知**策略，实机上�
 | 彩色流 | 本机彩色 UVC 被占用（`VIDIOC_S_FMT: busy`），不影响深度 |
 | 外参 | 见 `hiking_deploy/docs/calibration/20261203_g1_420122070799.yaml`（相机在头部、已锁死，Δpitch −0.57°/Δroll +0.99°）；各模式的训练相机角度见下表，可用 `--mount-pitch` 换算 |
 
-**多契约模式（LLP / G1Depth / ZX / Depth52000）**
+**多契约模式（LLP / G1Depth / ZX / Depth52000 / Yf / Yz）**
 
-`scripts/realsense_depth_shm_publisher.py` 用 `--mode` 切换五套训练契约（不传 `--mode` 仍是 `php`，默认行为与原脚本一致）：
+`scripts/realsense_depth_shm_publisher.py` 用 `--mode` 切换七套训练契约（不传 `--mode` 仍是 `php`，默认行为与原脚本一致；`dx` 是 `g1depth` 的别名）：
 
 | `--mode` | shm | 分辨率 | 帧率 | 训练相机（相对 torso_link） | 量程 / 无效值 | 消费端 |
 |---|---|---|---|---|---|---|
 | `php`（默认） | `/dev/shm/depth_raw_shm` | 106×60 | 10 Hz | 下俯 27° / fovy 58.60° | [0.3, 3.0] m / 3.0 | `State_Php` |
 | `llp` | `/dev/shm/llp_depth_shm` | 64×48 | 30 Hz | 下俯 34° / fovy 70° | [0, 5.0] m / 5.0 | `State_Llp` |
-| `g1depth` | `/dev/shm/g1depth_depth_shm` | 106×60 | 10 Hz | 下俯 47.6° / fovy 58° | [0.3, 3.0] m / 3.0 | `State_G1Depth` |
+| `g1depth`（别名 `dx`） | `/dev/shm/g1depth_depth_shm` | 106×60 | 10 Hz | 下俯 47.6° / fovy 58° | [0.3, 3.0] m / 3.0 | `State_G1Depth` |
 | `zx` | `/dev/shm/zx_depth_shm` | 48×32 | 30 Hz | 下俯 47.6° / fovy 66.86° | [0, 5.0] m / 5.0 | `State_Zx` |
 | `depth52000` | `/dev/shm/depth52000_shm` | 48×32 | 30 Hz | 下俯 34° / fovy 70° | [0.05, 3.0] m / 3.0 | `State_Depth52000` |
+| `yf` | `/dev/shm/yf_depth_shm` | 48×32 | 30 Hz | 下俯 47.6° / **fovx 87° × fovy 58°**（非方形内参 fx 25.29 / fy 28.86，脚本已按独立 fovx 重投影） | [0.3, 3.0] m / 3.0 | `State_Yf` |
+| `yz` | `/dev/shm/yz_depth_shm` | 106×60 | 30 Hz | 下俯 27° / fovy 58.60°（与 PHP 同相机） | [0.3, 3.0] m / 3.0 | `State_Yz` |
 
 ```bash
 # LLP（30 Hz 64x48）：先起发布器，再按 d 进 Llp
 /usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode llp --stats --preview
 /usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode llp
 
-# G1Depth / Zx
-/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode g1depth
+# G1Depth / dx / Zx
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode g1depth   # 或 --mode dx
 /usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode zx
 
 # Depth52000（48x32，量程 3 m）：先起发布器，再按 d 进 Depth52000
 /usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode depth52000 --stats --preview
 /usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode depth52000
 
+# yf（48x32，fovx 87° × fovy 58°，量程 3 m）/ yz（106x60，30 Hz）
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode yf --stats --preview
+/usr/bin/python3 ~/wu/realsense_depth_shm_publisher.py --mode yz --stats --preview
+
 # 离线映射自检（PC / 机器人均可，不需要相机）：合成平面验证重投影与深度换算
 python3 scripts/realsense_depth_shm_publisher.py --self-test
 ```
 
-- **无效值**：0 / NaN / 超量程像素一律写该契约的 far 哨兵（LLP/ZX=5.0，PHP/G1Depth/Depth52000=3.0），**不写 0**（`State_Llp.cpp` 的 `clamp(0,5)` 不会把 0 变成 5；0 会被当成贴脸障碍）。
-- **视野差**：LLP 训练 fovy 70°（ZX 66.86°）比 D435i 垂直视野（≈58.8°）大，超出实机视野的顶部/底部训练射线写 far（自检 `in_fov`：llp≈81%、zx≈84%）。
+- **无效值**：0 / NaN / 超量程像素一律写该契约的 far 哨兵（LLP/ZX=5.0，PHP/G1Depth/Depth52000/Yf/Yz=3.0），**不写 0**（`State_Llp.cpp` 的 `clamp(0,5)` 不会把 0 变成 5；0 会被当成贴脸障碍）。
+- **视野差**：LLP 训练 fovy 70°（ZX 66.86°）比 D435i 垂直视野（≈58.8°）大，超出实机视野的顶部/底部训练射线写 far（自检 `in_fov`：llp≈81%、zx≈84%；yf≈84%、yz≈82%）。
 - **相机安装角**：默认假设实机相机朝向 = 训练相机朝向。若实测支架下俯角与训练不同（如 LLP 训练 34°、实机 43°），用 `--mount-pitch 43`（脚本自动算 `d_pitch = 43 − 训练pitch`）；`--d-pitch/--d-roll/--d-yaw` 仍可做残差微调。符号：正 `d_pitch` = 实机比训练**多下俯**。
 - **与仿真互斥**：仿真 `unitree_mujoco` 也用同名 `/dev/shm` 发布深度；脚本检测到本机有 `unitree_mujoco` 进程会直接拒绝启动（确需并行加 `--allow-sim`），避免覆盖仿真深度、污染 sim2sim 结果。
-- 实机日志自查：`[State_Llp] attached depth shm 'llp_depth_shm' (64x48 float32).`、`[State_G1Depth] attached depth shm 'g1depth_depth_shm' (106x60).`、`[State_Zx] attached depth shm 'zx_depth_shm' (48x32 float32).`、`[State_Depth52000] attached depth shm 'depth52000_shm' (48x32 float32).`；若 shm 大小不符（例如误挂 PHP 的 106×60），`State_Llp` / `State_Depth52000` 会报 size mismatch 并拒绝 attach（不再静默截取）。
-- 其他查看器：`python3 scripts/llp_depth_viewer.py --shm zx_depth_shm --width 48 --height 32 --max-range 5.0 --no-window` 也可看 G1Depth/ZX；Depth52000 用 `--shm depth52000_shm --width 48 --height 32 --max-range 3.0`（默认参数是 LLP）。
+- 实机日志自查：`[State_Llp] attached depth shm 'llp_depth_shm' (64x48 float32).`、`[State_G1Depth] attached depth shm 'g1depth_depth_shm' (106x60).`、`[State_Zx] attached depth shm 'zx_depth_shm' (48x32 float32).`、`[State_Depth52000] attached depth shm 'depth52000_shm' (48x32 float32).`、`[State_Yf] attached depth shm 'yf_depth_shm' (48x32 float32).`、`[State_Yz] attached depth shm 'yz_depth_shm' (106x60 float32).`；若 shm 大小不符（例如误挂 PHP 的 106×60），`State_Llp` / `State_Depth52000` / `State_Yf` / `State_Yz` 会报 size mismatch 并拒绝 attach（不再静默截取）。
+- 其他查看器：`python3 scripts/llp_depth_viewer.py --shm zx_depth_shm --width 48 --height 32 --max-range 5.0 --no-window` 也可看 G1Depth/ZX；Depth52000 用 `--shm depth52000_shm --width 48 --height 32 --max-range 3.0`；Yf 用 `--shm yf_depth_shm --width 48 --height 32 --max-range 3.0`；Yz 用 `--shm yz_depth_shm --width 106 --height 60 --max-range 3.0`（默认参数是 LLP）。
 
 #### 4.4 手柄操作指南
 
@@ -707,7 +847,7 @@ python3 scripts/realsense_depth_shm_publisher.py --self-test
 
 | 任意状态              | L2 + B  | Passive               | 回到阻尼模式（**急停**）         |
 
-> 键盘辅助（仿真调试）：`a`=Passive，`b`=FixStand，`c`=Velocity，`d`=自定义策略（PHP 预设即为 PHP，需 `-c config_php.yaml` 启动；Depth52000 预设需 `-c config_depth52000.yaml`）
+> 键盘辅助（仿真调试）：`a`=Passive，`b`=FixStand，`c`=Velocity，`d`=自定义策略（PHP 预设即为 PHP，需 `-c config_php.yaml` 启动；Depth52000 / yz / yf / dx 预设分别用 `-c config_depth52000.yaml` / `config_yz.yaml` / `config_yf.yaml` / `config_dx.yaml`）
 PHP的按键为R1+Y
 
 ## 🎉  致谢

@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "tag": "yf_depth4000",
+    "package": "depth.zip (depth4000/exported/policy.onnx + depth4000/params/deploy.yaml)",
+    "onnx_sha256": "14ceba1d078c8e1a74c9f2945eee85d0a77aeaf24bdbbdafba0bcd15b8603705",
+    "onnx_metadata": {
+      "source_checkpoint": "model_7700.pt",
+      "source_sha256": "9eaa89abccdecf38d4b2fb5cd6264ba281701fb2618c957c7e4596ee9d132011",
+      "input_contract": "1536 depth + 3 command + 3 gravity + 3 gyro + 29 q_rel + 29 dq + 29 previous_raw_action",
+      "action_contract": "q_target = default_joint_pos + actions; see joint_order metadata",
+      "routing": "none; deterministic single student actor, encoder included",
+      "depth_input": "One preprocessed 32x48 frame; caller applies the training delay of 3-4 control steps"
+    },
+    "deploy_yaml_source_checkpoint": "model_4000.pt (sha256 fc12b60f...)",
+    "note": "deploy.yaml 的 source_checkpoint 写 model_4000，ONNX 元数据写 model_7700；两者以实际 ONNX 为准"
+  },
+  "policy": {
+    "onnx": {
+      "path": "exported/policy.onnx",
+      "input": "obs",
+      "input_dim": 1632,
+      "output": "actions",
+      "output_dim": 29,
+      "normalizer": "none（单图，CNN 编码器 + Actor 已合并）",
+      "encoder": "Conv2d(1->16->32, k3, pad1, relu) + flatten(32x48x32=3072) -> Linear 32 -> Linear 32 (latent 32)",
+      "actor": "128 -> 256 -> 128 -> 128 -> 29 (ELU)"
+    },
+    "observation_order": "depth_image(1536) | velocity_command(3) | projected_gravity(3) | base_ang_vel(3) | joint_pos_rel(29) | joint_vel_rel(29) | last_action(29)",
+    "input_example": "obs[0:1536] 拼接深度（H=32,W=48 行优先）；obs[1536:1639] 等为 6 个本体项"
+  },
+  "depth": {
+    "width": 48,
+    "height": 32,
+    "frames": 1,
+    "row_major": "row 0 = top",
+    "intrinsics": {"fx": 25.290723006743097, "fy": 28.86476408434278, "cx": 24.0, "cy": 16.0},
+    "fov": {"horizontal_deg": 87.0, "vertical_deg": 58.0},
+    "mount": {
+      "parent": "torso_link",
+      "position_m": [0.0576235, 0.01753, 0.42987],
+      "pitch_down_deg": 47.6,
+      "mujoco_quaternion_wxyz": [-0.6592524821011075, -0.25570718574871737, 0.25570718574871737, 0.6592524821011075]
+    },
+    "range_m": [0.3, 3.0],
+    "normalization": "deploy.yaml 未写明公式；本仓默认假设与 PHP/holosoma 同口径：clip(0.3,3.0) -> (d-0.3)/2.7 - 0.5（[-0.5,0.5]）。可在 config_yf.yaml 用 depth_norm: 01 或 div3 切换 A/B；请找 yf 确认。",
+    "latency_control_steps": [3, 4],
+    "sim_update_hz": 30.0,
+    "device": "/dev/shm/yf_depth_shm（unitree_mujoco -o yf 发布；实机 --mode yf）"
+  },
+  "action": {
+    "type": "JointPositionAction",
+    "scale": 1.0,
+    "offset": "default_joint_pos (policy order)",
+    "clip": null
+  },
+  "joint_order": {
+    "name": "yf policy order (metadata joint_order)",
+    "joint_ids_map": [12, 0, 6, 13, 1, 7, 14, 2, 8, 15, 22, 3, 9, 16, 23, 4, 10, 17, 24, 5, 11, 18, 25, 19, 26, 20, 27, 21, 28],
+    "note": "与 llp/zx 的 P1 序不同；deploy.yaml 的 joint_ids_map/stiffness/damping/default_joint_pos 均已是 yf 序"
+  },
+  "commands": {
+    "ranges": {"lin_vel_x": [-0.5, 0.5], "lin_vel_y": [-0.5, 0.5], "ang_vel_z": [-1.0, 1.0]},
+    "training_distribution": "x [0, 0.5], y [0], wz [0]（deploy.yaml 注释）",
+    "fixed_command_in_deploy_yaml": [0.5, 0, 0]
+  },
+  "timing": {"policy_dt_s": 0.02, "policy_hz": 50.0, "physics_dt_s": 0.005, "control_decimation": 4},
+  "sim_scene": {
+    "box": {
+      "size_m": [1.483146071434021, 0.7044943571090698, 0.6600000262260437],
+      "position_m": [2.3820229234450854, -0.1469728892757285, 0.2558426856994629],
+      "quaternion_wxyz": [0.6675599832607474, 0.0, 0.0, -0.7445560212293706],
+      "top_height_m": 0.5858426988124847
+    },
+    "spawn": {"position_m": [0.0, 0.0, 0.7585], "quaternion_wxyz": [1, 0, 0, 0]},
+    "max_orientation_angle": 1.55
+  }
+}

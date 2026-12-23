@@ -9,6 +9,8 @@
 #include "State_Zx.h"
 #include "State_G1Depth.h"
 #include "State_Depth52000.h"
+#include "State_Yf.h"
+#include "State_Yz.h"
 #include "State_Fight1.h"
 #include "State_Fight2.h"
 #include "State_Backflip.h"

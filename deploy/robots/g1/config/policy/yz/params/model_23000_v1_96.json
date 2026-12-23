@@ -1,0 +1,130 @@
+{
+  "format": "php-depth-student-v2",
+  "expert_order": [
+    "Locomotion",
+    "Low-Step",
+    "High-Step",
+    "Low-Climb",
+    "High-Climb"
+  ],
+  "inputs": {
+    "obs": [
+      1,
+      96
+    ],
+    "student_depth": [
+      1,
+      1,
+      58,
+      87
+    ]
+  },
+  "proprio_order": [
+    "projected_gravity:3",
+    "base_ang_vel:3",
+    "joint_pos_rel:29",
+    "joint_vel_rel:29",
+    "last_action:29",
+    "vel_cmd:3"
+  ],
+  "velocity_command_encoding": "continuous_vx_vy_wz",
+  "velocity_command_names": [
+    "vx",
+    "vy",
+    "wz"
+  ],
+  "depth": {
+    "raw_hw": [
+      60,
+      106
+    ],
+    "crop_tblr": [
+      2,
+      0,
+      4,
+      4
+    ],
+    "gaussian_blur": {
+      "kernel_size": 3,
+      "sigma": 1.0,
+      "padding": "reflect",
+      "stage": "after_crop_before_resize"
+    },
+    "resize": "bicubic_antialias_58x87",
+    "input_measurement": "optical_axis_metres",
+    "range_m": [
+      0.3,
+      3.0
+    ],
+    "normalize": "(depth - 0.3) / 2.7 - 0.5",
+    "training_lag_frames": [
+      3,
+      4
+    ]
+  },
+  "joint_names": [
+    "left_hip_pitch_joint",
+    "left_hip_roll_joint",
+    "left_hip_yaw_joint",
+    "left_knee_joint",
+    "left_ankle_pitch_joint",
+    "left_ankle_roll_joint",
+    "right_hip_pitch_joint",
+    "right_hip_roll_joint",
+    "right_hip_yaw_joint",
+    "right_knee_joint",
+    "right_ankle_pitch_joint",
+    "right_ankle_roll_joint",
+    "waist_yaw_joint",
+    "waist_roll_joint",
+    "waist_pitch_joint",
+    "left_shoulder_pitch_joint",
+    "left_shoulder_roll_joint",
+    "left_shoulder_yaw_joint",
+    "left_elbow_joint",
+    "left_wrist_roll_joint",
+    "left_wrist_pitch_joint",
+    "left_wrist_yaw_joint",
+    "right_shoulder_pitch_joint",
+    "right_shoulder_roll_joint",
+    "right_shoulder_yaw_joint",
+    "right_elbow_joint",
+    "right_wrist_roll_joint",
+    "right_wrist_pitch_joint",
+    "right_wrist_yaw_joint"
+  ],
+  "projected_gravity_frame": "torso_link",
+  "action_scale": 1.0,
+  "default_joint_pos": [
+    -0.31200000643730164,
+    0.0,
+    0.0,
+    0.6690000295639038,
+    -0.3630000054836273,
+    0.0,
+    -0.31200000643730164,
+    0.0,
+    0.0,
+    0.6690000295639038,
+    -0.3630000054836273,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.20000000298023224,
+    0.20000000298023224,
+    0.0,
+    0.6000000238418579,
+    0.0,
+    0.0,
+    0.0,
+    0.20000000298023224,
+    -0.20000000298023224,
+    0.0,
+    0.6000000238418579,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "note": "Export consumes preprocessed depth and proprioception; camera preprocessing and command generation run outside ONNX."
+}
