@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""实机 D435i 深度 → /dev/shm/<name> 发布器（PHP / LLP / G1Depth / ZX 多契约）。
+"""实机 D435i 深度 → /dev/shm/<name> 发布器（PHP / LLP / G1Depth / ZX / Depth52000 多契约）。
 
 同一台 D435i 的 848x480 深度流，按 `--mode` 发布成不同策略要求的训练契约：
-    --mode php      /dev/shm/depth_raw_shm      float32[60][106]  10 Hz  (State_Php)
-    --mode llp      /dev/shm/llp_depth_shm      float32[48][64]   30 Hz  (State_Llp)
-    --mode g1depth  /dev/shm/g1depth_depth_shm  float32[60][106]  10 Hz  (State_G1Depth)
-    --mode zx       /dev/shm/zx_depth_shm       float32[32][48]   30 Hz  (State_Zx)
+    --mode php        /dev/shm/depth_raw_shm      float32[60][106]  10 Hz  (State_Php)
+    --mode llp        /dev/shm/llp_depth_shm      float32[48][64]   30 Hz  (State_Llp)
+    --mode g1depth    /dev/shm/g1depth_depth_shm  float32[60][106]  10 Hz  (State_G1Depth)
+    --mode zx         /dev/shm/zx_depth_shm       float32[32][48]   30 Hz  (State_Zx)
+    --mode depth52000 /dev/shm/depth52000_shm     float32[32][48]   30 Hz  (State_Depth52000)
 
 公共契约：
     - 行主序，**行 0 = 画面顶部**
@@ -30,6 +31,7 @@ camera 视觉外参：
     python3 realsense_depth_shm_publisher.py --mode llp          # LLP 30Hz 64x48
     python3 realsense_depth_shm_publisher.py --mode g1depth
     python3 realsense_depth_shm_publisher.py --mode zx
+    python3 realsense_depth_shm_publisher.py --mode depth52000
     python3 realsense_depth_shm_publisher.py --mode llp --stats --preview
     python3 realsense_depth_shm_publisher.py --mode llp --frames 30     # 自检后退出
     python3 realsense_depth_shm_publisher.py --self-test         # 离线映射自检（无需相机）
@@ -60,7 +62,7 @@ import numpy as np
 
 
 # ============================================================================
-# 四套训练契约（必须与 simulate/src/depth_camera.h + scene_g1.xml 保持一致）
+# 五套训练契约（必须与 simulate/src/depth_camera.h + 对应场景 XML 保持一致）
 # ============================================================================
 @dataclass(frozen=True)
 class Contract:
@@ -87,6 +89,10 @@ CONTRACTS = {
                         0.3, 3.0, 10.0, 15, 8, 47.6, "State_G1Depth"),
     "zx": Contract("zx", "/dev/shm/zx_depth_shm", 48, 32, 66.8615,
                    0.0, 5.0, 30.0, 30, 15, 47.6, "State_Zx"),
+    # G1 Depth 52000（InstinctLab transition depth PPO）：
+    #   48x32，fovy 70°，下俯 34°，量程 3.0 m（策略侧 clip(0,3)/3），min_distance 0.05
+    "depth52000": Contract("depth52000", "/dev/shm/depth52000_shm", 48, 32, 70.0,
+                           0.05, 3.0, 30.0, 30, 13, 34.0, "State_Depth52000"),
 }
 DEFAULT_MODE = "php"
 
@@ -257,7 +263,7 @@ def parse_args():
     p = argparse.ArgumentParser(
         description="G1 D435i depth -> /dev/shm/<mode shm> (multi-contract publisher)")
     p.add_argument("--mode", choices=sorted(CONTRACTS.keys()), default=DEFAULT_MODE,
-                   help="目标训练契约（默认 php；llp/g1depth/zx 见 README §4.3.5）")
+                   help="目标训练契约（默认 php；llp/g1depth/zx/depth52000 见 README §4.3.5）")
     p.add_argument("--shm", default=None,
                    help="覆盖 shm 路径（默认按 mode 选择）")
     # 实机源流参数
@@ -352,6 +358,7 @@ def run_self_test() -> int:
         ("llp", 0.0), ("llp", 9.0),
         ("g1depth", 0.0),
         ("zx", 0.0), ("zx", 9.0),
+        ("depth52000", 0.0), ("depth52000", 9.0),
     ]
     for mode, d_pitch in cases:
         con = CONTRACTS[mode]

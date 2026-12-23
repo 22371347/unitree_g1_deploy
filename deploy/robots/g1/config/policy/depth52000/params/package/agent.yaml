@@ -1,0 +1,74 @@
+seed: 42
+device: cuda:0
+num_steps_per_env: 24
+max_iterations: 3000
+ckpt_manipulator: null
+policy:
+  class_name: EncoderActorCritic
+  init_noise_std: 0.2
+  actor_hidden_dims:
+  - 512
+  - 256
+  - 128
+  critic_hidden_dims:
+  - 512
+  - 256
+  - 128
+  activation: elu
+  encoder_configs:
+    depth_image:
+      class_name: Conv2dHeadModel
+      component_names:
+      - depth_image
+      output_size: 32
+      takeout_input_components: true
+      channels:
+      - 32
+      - 32
+      kernel_sizes:
+      - 3
+      - 3
+      strides:
+      - 2
+      - 2
+      hidden_sizes:
+      - 32
+      paddings:
+      - 1
+      - 1
+      nonlinearity: ReLU
+      use_maxpool: false
+  critic_encoder_configs: null
+algorithm:
+  class_name: DepthWarmStartPPO
+  value_loss_coef: 1.0
+  use_clipped_value_loss: true
+  clip_param: 0.1
+  entropy_coef: 0.0
+  num_learning_epochs: 4
+  num_mini_batches: 4
+  learning_rate: 0.0003
+  optimizer_class_name: Adam
+  schedule: fixed
+  gamma: 0.995
+  lam: 0.95
+  advantage_mixing_weights: 1.0
+  desired_kl: null
+  max_grad_norm: 1.0
+  clip_min_std: 1.0e-12
+  critic_only: false
+  actor_learning_rate: 3.0e-05
+  critic_learning_rate: 0.0003
+  action_anchor_coef: 1.0
+  lateral_action_anchor_scale: 0.0
+  reverse_action_anchor_scale: 0.0
+save_interval: 1000
+log_interval: 1
+experiment_name: g1_transition_depth_ppo_robust_rand
+run_name: depth_noise_highspeed_3000
+resume: true
+load_run: /root/gpufree-data/InstinctLab/logs/instinct_rl/g1_transition_depth_ppo_robust_rand/20261211_212943_g1_transition_depth_ppo_depth_noise_depth_noise_strong_3000_critic_only-false_save_interval-1000_from20261211_113601
+load_checkpoint: model_49000.pt
+normalizers:
+  critic:
+    class_name: EmpiricalNormalization

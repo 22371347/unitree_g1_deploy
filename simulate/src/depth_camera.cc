@@ -41,17 +41,23 @@ struct StreamCfg {
   // to 48x32 with the half-pixel/floor/ties-to-even convention) instead of a
   // direct GL render.  This is what the teammate's climb publisher does.
   bool proxy_raycast;
+  // Hits closer than this (m) are treated as misses (far sentinel), mirroring
+  // the training ray caster's min_distance.  0 = disabled.
+  double min_dist;
 };
 
 const StreamCfg kStreams[] = {
     {kShmName,    kCameraName,    kWidth,    kHeight,
-     static_cast<float>(kFar),    kRenderHz,  nullptr, false},
+     static_cast<float>(kFar),    kRenderHz,  nullptr, false, 0.0},
     {kLlpShmName, kLlpCameraName, kLlpWidth, kLlpHeight,
-     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link", false},
+     static_cast<float>(kLlpFar), kLlpRenderHz, "torso_link", false, 0.0},
     {kG1DepthShmName, kG1DepthCameraName, kG1DepthWidth, kG1DepthHeight,
-     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr, false},
+     static_cast<float>(kG1DepthFar), kG1DepthRenderHz, nullptr, false, 0.0},
     {kZxShmName, kZxCameraName, kZxWidth, kZxHeight,
-     static_cast<float>(kZxFar), kZxRenderHz, nullptr, true},
+     static_cast<float>(kZxFar), kZxRenderHz, nullptr, true, 0.0},
+    {kDepth52000ShmName, kDepth52000CameraName, kDepth52000Width, kDepth52000Height,
+     static_cast<float>(kDepth52000Far), kDepth52000RenderHz, "torso_link", false,
+     kDepth52000MinDist},
 };
 constexpr int kNumStreams = static_cast<int>(sizeof(kStreams) / sizeof(kStreams[0]));
 
@@ -228,8 +234,11 @@ void PublishOne(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg) {
       const double z = static_cast<double>(g_coef_d) / (ndc + static_cast<double>(g_coef_c));
       // Misses read the global far plane; treat them as "maximally far" so the
       // policy-side preprocessing clamps them to the stream's far sentinel.
+      // Hits closer than cfg.min_dist (training ray caster min_distance) are
+      // dropped as misses, matching the training depth semantics.
       out[row * cfg.width + col] =
-          (!std::isfinite(z) || z <= 0.0 || z >= far_thresh)
+          (!std::isfinite(z) || z <= 0.0 || z >= far_thresh ||
+           (cfg.min_dist > 0.0 && z < cfg.min_dist))
               ? cfg.far_sentinel
               : static_cast<float>(z);
     }
@@ -305,6 +314,7 @@ void ConfigureStreams(const std::string& spec) {
     token = token.substr(first, last - first + 1);
     if (token == "all") { mask = 0xFFFFFFFFu; break; }
     else if (token == "php" || token == kShmName) mask |= 1u << 0;
+    else if (token == "depth52000" || token == kDepth52000ShmName) mask |= 1u << 4;
     else if (token == "llp" || token == kLlpShmName) mask |= 1u << 1;
     else if (token == "g1depth" || token == kG1DepthShmName) mask |= 1u << 2;
     else if (token == "zx" || token == kZxShmName) mask |= 1u << 3;

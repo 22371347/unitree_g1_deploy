@@ -1,0 +1,17 @@
+{
+  "checkpoint": "/root/gpufree-data/InstinctLab/logs/instinct_rl/g1_transition_depth_ppo_robust_rand/20261212_121551_g1_transition_depth_ppo_depth_noise_depth_noise_highspeed_3000_critic_only-false_save_interval-1000_from20261211_212943/model_52000.pt",
+  "iteration": 52000,
+  "source_checkpoint_sha256": "b934d3562b591df4040cd2ab718b3988c97ebb7eb9f83e9b4a6e738b0523f276",
+  "onnx_sha256": "a8c1cf02e6cd0aa29f256a6ba405e16178bcffc62604cee8cf7345ff0060734c",
+  "input": [
+    1,
+    5076
+  ],
+  "output": [
+    1,
+    29
+  ],
+  "onnx_max_absolute_error": 1.4603137969970703e-06,
+  "noise": "highspeed strong random latency 0-3 frames; latest run final checkpoint; source snapshots in git diff",
+  "created": "2026-12-18"
+}

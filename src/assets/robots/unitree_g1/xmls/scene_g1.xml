@@ -610,6 +610,19 @@
     <material name="terrain_mat" rgba="0.55 0.55 0.6 1"/>
     <material name="box_mat" rgba="0.75 0.55 0.30 1"/>
     <material name="rail_mat" rgba="0.85 0.85 0.88 1"/>
+    <!-- 简易四块 2x2 m 地面材质（surface4_terrain.xml：草坪/沙袋/沙地/碎石） -->
+    <texture name="tex_grass" type="2d" builtin="checker" width="256" height="256"
+             rgb1="0.12 0.34 0.12" rgb2="0.22 0.50 0.18"/>
+    <texture name="tex_sandbag" type="2d" builtin="checker" width="256" height="256" mark="edge"
+             rgb1="0.70 0.60 0.40" rgb2="0.58 0.48 0.30" markrgb="0.42 0.34 0.20"/>
+    <texture name="tex_sand" type="2d" builtin="checker" width="256" height="256"
+             rgb1="0.88 0.80 0.56" rgb2="0.80 0.71 0.47"/>
+    <texture name="tex_gravel" type="2d" builtin="checker" width="256" height="256" mark="cross"
+             rgb1="0.46 0.46 0.47" rgb2="0.28 0.28 0.29" markrgb="0.60 0.60 0.60"/>
+    <material name="mat_grass" texture="tex_grass" texuniform="true" texrepeat="8 8" reflectance="0.02"/>
+    <material name="mat_sandbag" texture="tex_sandbag" texuniform="true" texrepeat="5 5" reflectance="0.02"/>
+    <material name="mat_sand" texture="tex_sand" texuniform="true" texrepeat="10 10" reflectance="0.02"/>
+    <material name="mat_gravel" texture="tex_gravel" texuniform="true" texrepeat="12 12" reflectance="0.05"/>
   </asset>
   <worldbody>
     <light pos="1 0 3.5" dir="0 0 -1" directional="true"/>
@@ -626,6 +639,23 @@
          因此地形 geom 会落到这个 anchor body 下，运行时可按 body 名整体开关。 -->
     <body name="php_field_anchor" pos="0 0 0">
       <include file="php_obstacle_box.xml"/>
+    </body>
+
+    <!-- ===== 实验室实测障碍场（带栏杆的斜坡-台阶-平台）=====
+         文件：php_field_terrain.xml（缓坡 0→0.235 m → 低平台 → 三级台阶到 0.60 m
+               顶部平台 → 下行台阶 → 31 cm 独立箱；两侧全段 80 cm 高栏杆）。
+         unitree_mujoco 的 -o field（别名 terrain / php_field）会启用本 anchor body；
+         其它预设（llp / php / zx / none …）由 obstacle::Apply 关闭并隐藏。
+         同样用 anchor body 包住 include，令地形 geom 落到本 body 下便于整体开关。 -->
+    <body name="field_terrain_anchor" pos="0 0 0">
+      <include file="php_field_terrain.xml"/>
+    </body>
+
+    <!-- ===== 简易四块 2x2 m 地面（草坪/沙袋/沙地/碎石，沿 +x 从前往后）=====
+         文件：surface4_terrain.xml。unitree_mujoco 的 -o surface4
+         （别名 surface / ground4）启用本 anchor body。 -->
+    <body name="surface4_anchor" pos="0 0 0">
+      <include file="surface4_terrain.xml"/>
     </body>
 
     <!-- ============================================================

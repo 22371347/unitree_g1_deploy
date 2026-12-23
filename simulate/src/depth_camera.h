@@ -71,13 +71,28 @@ inline constexpr int    kZxHeight   = 32;
 inline constexpr double kZxFar      = 5.0;
 inline constexpr double kZxRenderHz = 30.0;
 
+// ---- Fifth stream: G1 Depth 52000 (InstinctLab transition depth PPO) -----
+//   torso_link, offset_pos=(0.048127, 0.015, 0.437030) m, 下俯 34°,
+//   fovy 70° (48x32 → fovx ≈ 92.8°, fx=fy=22.8781 px), 48x32,
+//   量程 3.0 m (clip(0,3)/3 → [0,1]), 50 Hz (每策略步更新);
+//   训练 raycaster min_distance=0.05（更近的命中丢弃 → far），
+//   且 ray targets 含机器人自身网格 → 隐藏 torso_link（与 LLP 同口径）。
+inline constexpr const char* kDepth52000ShmName    = "depth52000_shm";
+inline constexpr const char* kDepth52000CameraName = "depth52000_depth";
+inline constexpr int    kDepth52000Width     = 48;
+inline constexpr int    kDepth52000Height    = 32;
+inline constexpr double kDepth52000Far       = 3.0;
+inline constexpr double kDepth52000RenderHz  = 50.0;
+inline constexpr double kDepth52000MinDist   = 0.05;
+
 // Create a hidden offscreen GL context (shares GLFW with the viewer, but its own
 // window+context).  MUST be called from the main thread BEFORE the physics
 // thread starts, so that the physics thread can take ownership of it later.
 // Returns true on success; on failure depth publishing is disabled.
 // Select which depth streams are rendered.  Spec is "all" or a comma-separated
-// subset of php,llp,g1depth,zx.  Disabled streams still create their shm but are
-// never rendered (avoids saturating software GL when several policies are present).
+// subset of php,llp,g1depth,zx,depth52000.  Disabled streams still create their
+// shm but are never rendered (avoids saturating software GL when several
+// policies are present).
 void ConfigureStreams(const std::string& spec);
 
 bool PrepareContext();

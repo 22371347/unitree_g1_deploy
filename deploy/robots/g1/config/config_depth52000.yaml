@@ -1,0 +1,127 @@
+# =====================================================================
+#  G1 Depth 52000 越障/高速 loco 策略预设 (config_depth52000.yaml)
+#  启动(仿真): ./unitree_mujoco -o depth52000 --init-pose ../init_pose_llp.yaml
+#              && ./g1_ctrl -n lo -c config_depth52000.yaml
+#  启动(实机): 先起深度发布器（--mode depth52000），再 ./g1_ctrl -c config_depth52000.yaml
+#
+#  本预设 = 公共状态(Passive / FixStand / Velocity) + Depth52000（type: Depth52000）
+#
+#  策略资产：
+#   (1) 单 ONNX：config/policy/depth52000/exported/actor.onnx
+#       （CNN+Actor 已合并；input 'observation'[1,5076] -> output 'action'[1,29]；
+#         无 policy normalizer）
+#   (2) 部署参数：config/policy/depth52000/params/deploy.yaml
+#       （29 维关节映射/PD/q_default、速度指令范围、7 项观测 × 各自历史长度）
+#   (3) 训练原始快照：config/policy/depth52000/params/package/env.yaml
+#   (4) 深度来源：/dev/shm/depth52000_shm（float32, 32x48, 行优先, 米制平面 z,
+#       顶部第一行, 50 Hz 更新）
+#       仿真由 unitree_mujoco -o depth52000 发布（scene_g1_rev1 + rev1 模型）；
+#       实机由 scripts/realsense_depth_shm_publisher.py --mode depth52000 发布
+#
+#  观测 (5076)：depth_image(3帧×32×48=4608) | velocity_command(3×1帧)
+#              | projected_gravity(3×5帧) | base_ang_vel(3×5帧)
+#              | joint_pos_rel(29×5帧) | joint_vel(29×5帧) | last_action(29×5帧)
+#  深度处理：clip(0,3 m)/3 → [0,1]，无命中/贴脸(<0.05m) = 最远 1.0
+#  动作：q_target = q_default + 1.0 * action
+#  频率：50 Hz（step_dt 0.02 = sim.dt 0.005 x 4）
+#
+#  按键（Depth52000 用 id 4，键盘 d）：
+#    键盘  a=Passive   b=FixStand   c=Velocity   d=Depth52000
+#         进入后方向键/摇杆给速度指令（↑前 ↓后 ←/→横移 q/e转向 z归零）
+#         ⚠️ 方向键按 deploy.yaml ranges 端点置位：↑ = lin_vel_x 上限 +2.0 m/s
+#    手柄  LT+up -> FixStand     RT+A -> Velocity     RB+Y -> Depth52000
+#          LT+B -> Passive（急停）
+# =====================================================================
+
+keyboard:
+  a: Passive
+  b: FixStand
+  c: Velocity
+  d: Depth52000
+
+FSM:
+  _: # enabled fsms —— 在此处注册所有启用的状态
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    Velocity:
+      id: 3
+      type: RLBase
+    # G1 Depth 52000（type: Depth52000 -> State_Depth52000）
+    # id 4 = 设计时预留给自定义策略的序号，对应键盘 d
+    Depth52000:
+      id: 4
+      type: Depth52000
+
+  Passive:
+    transitions:
+      FixStand: LT + up.on_pressed
+    mode: [
+      1,1,1,1,1,1,
+      1,1,1,1,1,1,
+      1,1,1,
+      1,1,1,1,1,1,1,
+      1,1,1,1,1,1,1,
+    ]
+    kd: [
+      0,0,0,0,0,0,
+      0,0,0,0,0,0,
+      0,0,0,
+      0,0,0,0,0,0,0,
+      0,0,0,0,0,0,0,
+    ]
+
+  FixStand:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RT + A.on_pressed
+      Depth52000: RB + Y.on_pressed
+    kp: [
+      40.179238, 99.098428, 40.179238, 99.098428, 28.501246, 28.501246, 40.179238, 99.098428, 40.179238, 99.098428, 28.501246, 28.501246, 40.179238, 28.501246, 28.501246, 14.250623, 14.250623, 14.250623, 14.250623, 14.250623, 16.778327, 16.778327, 14.250623, 14.250623, 14.250623, 14.250623, 14.250623, 16.778327, 16.778327
+    ]
+    kd: [
+      2.55789, 6.308802, 2.55789, 6.308802, 1.814446, 1.814446, 2.55789, 6.308802, 2.55789, 6.308802, 1.814446, 1.814446, 2.55789, 1.814446, 1.814446, 0.907223, 0.907223, 0.907223, 0.907223, 0.907223, 1.068142, 1.068142, 0.907223, 0.907223, 0.907223, 0.907223, 0.907223, 1.068142, 1.068142
+    ]
+    ts: [0, 2]
+    qs: [
+      [],
+      [-0.312, 0, 0, 0.669, -0.363, 0, -0.312, 0, 0, 0.669, -0.363, 0, 0, 0, 0, 0.2, 0.2, 0, 0.6, 0, 0, 0, 0.2, -0.2, 0, 0.6, 0, 0, 0]
+    ]
+
+  # ---- 公共速度控制策略 ----
+  Velocity:
+    plant_mode: scene
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Depth52000: RB + Y.on_pressed
+    policy_dir: config/policy/velocity
+
+  # ---- G1 Depth 52000（type: Depth52000 -> State_Depth52000）----
+  # 键盘 d 或 手柄 R1 + Y 切入；进入时速度指令清零，之后方向键/摇杆给指令
+  Depth52000:
+    plant_mode: training    # 5 ms implicitfast + elliptic/impratio10 + 5 ms sync PD
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Velocity: RT + A.on_pressed
+    policy_dir: config/policy/depth52000
+    depth_shm: depth52000_shm   # 深度共享内存名（仿真/实机发布端同名）
+    disable_depth: false        # true -> 喂全量程深度（A/B 测试用）
+    depth_noise: false          # true -> 复现训练深度噪声（σ=0.0025+0.01d + 尺度抖动）
+    depth_delay_frames: 0       # 深度延迟（单位=相机帧）；训练噪声含 0~3 帧随机延迟
+    # 姿态保护阈值(rad)：倾角超限回 Passive（越障翻越时倾角较大，留裕量）
+    bad_orientation_limit: 2.0
+
+# =====================================================================
+#  健康日志 (g1_health_logger)
+# =====================================================================
+health_log:
+  enabled: false
+  out_dir: logs/g1_health
+  control_hz: 1000.0
+  log_hz: 50.0
+  print_hz: 1.0
+  ring_seconds: 30.0
+  enable_bms: true

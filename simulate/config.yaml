@@ -35,14 +35,18 @@ enable_elastic_band: 0 # Virtual spring band, used for lifting h1
 #          x=-6.517/y=0.618 与 obstacle_pos=(1.7,0.5,0.055)）
 #   php  : PHP 越障箱（单块长方体，php_obstacle_box.xml）：默认
 #          0.704(厚x) × 1.482(横向长y) × 0.586(高z) m，近侧边距原点 obstacle_dist
-#          （原 79-box 实验室实测地形保留在 php_field_terrain.xml，回退时改
-#           scene_g1.xml 的 include 即可）
+#   field : 实验室实测障碍场（php_field_terrain.xml，-o field；别名 terrain/php_field）
+#          缓坡 0→0.235 m → 低平台 → 台阶到 0.60 m 顶部平台 → 下行台阶 → 31 cm 箱；
+#          两侧全段 80 cm 高栏杆（79 个 geom；scene_g1 / scene_g1_rev1 均带 anchor）
+#   surface4 : 简易四块 2x2 m 地面（surface4_terrain.xml，-o surface4；别名 surface/ground4）
+#          沿 +x 从前往后：草坪 [1,3] → 沙袋 [3,5] → 沙地 [5,7] → 碎石 [7,9]，
+#          y∈[-1,1]，顶面 z=0.01 m；物理差异见各 geom 的 friction/solref（priority=1）
 #   zx   : 治骁 depth_ppo_30000 越障箱（近边 1.99 m、0.713×1.044×0.586 m；
 #          仅用于 scene_g1/rev1 场景；专门的 scene_climb_v2_zx.xml 自身已带 climb_box）
 #   none : 纯平地
 # 选择方式：-o/--obstacle 可覆盖本文件；尺寸/距离可用
 # --obstacle-dist/-thick/-length/-height 等命令行微调。
-obstacle: "none"  # llp | llp_train | php | zx | g1depth | none；Zx 场景自身带 climb_box
+obstacle: "none"  # llp | llp_train | php | zx | g1depth | field | surface4 | none；Zx 场景自身带 climb_box
 obstacle_dist: 3.0      # 障碍近侧边到机器人原点(world x=0)的距离，米（llp/php 共用）
 obstacle_thick: 0.4     # LLP 箱厚度 (x)
 obstacle_length: 5.0    # LLP 箱长度 (y)
@@ -73,9 +77,10 @@ zx_box_height: 0.586    # 露出地面高 (z)
 zx_box_y: 0.0           # 箱中心 y，米
 zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
 
-# 深度流选择（防止软件 GL 同时渲染 4 路把 50Hz 策略线程拖垮）
-# all | llp | php | g1depth | zx，可逗号分隔。
+# 深度流选择（防止软件 GL 同时渲染 5 路把 50Hz 策略线程拖垮）
+# all | llp | php | g1depth | zx | depth52000，可逗号分隔。
 # 当前 config.yaml 默认是 Zx 场景（scene_climb_v2_zx + depth zx）。
 # -o 预设会自动切换 scene/depth：llp → rev1/llp，php → scene_g1/php，
-# g1depth → scene_g1/g1depth，zx → Zx 场景/zx；none 保留当前场景/深度。
+# g1depth → scene_g1/g1depth，zx → Zx 场景/zx，
+# depth52000 → rev1/depth52000（48x32、3 m、50 Hz）；none 保留当前场景/深度。
 depth_stream: "zx"

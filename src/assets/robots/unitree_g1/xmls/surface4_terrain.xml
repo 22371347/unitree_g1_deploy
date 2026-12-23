@@ -1,0 +1,29 @@
+<!-- 简易四块 2x2 m 地面（沿前进方向 +x：草坪 → 沙袋 → 沙地 → 碎石）
+     每块 2 m(x) × 2 m(y)，中心 y=0，顶面 z=0.01 m（比 floor 高 1 cm，避免与平面共面）。
+       x ∈ [1,3] 草坪   surf4_grass   : μ≈0.90，稍软
+       x ∈ [3,5] 沙袋   surf4_sandbag : μ≈0.80，最软（solref 0.06）
+       x ∈ [5,7] 沙地   surf4_sand   : μ≈0.60，中等软（solref 0.05）
+       x ∈ [7,9] 碎石   surf4_gravel : μ≈0.75，最硬（solref 0.02）
+     物理：priority=1 强制使用本块的 friction / solref / solimp（覆盖机器人脚底默认值）。
+     视觉材质 mat_grass / mat_sandbag / mat_sand / mat_gravel 定义在
+     scene_g1.xml 与 scene_g1_rev1.xml 的 <asset> 中（MuJoCo 内置仅有 flat/checker/gradient 程序纹理）。
+     运行时由 unitree_mujoco 的 -o surface4（别名 surface / ground4）启用本 anchor body；
+     其它 -o 预设下由 obstacle::Apply 关闭并隐藏。 -->
+<body name="terrain" pos="0 0 0">
+  <!-- 草坪：0.9 摩擦，微软 -->
+  <geom name="surf4_grass" type="box" size="1.0 1.0 0.005" pos="2.0 0 0.005"
+        material="mat_grass" priority="1"
+        friction="0.90 0.02 0.01" solref="0.03 1" solimp="0.90 0.95 0.001"/>
+  <!-- 沙袋：柔软（时间常数 0.06），低回弹 -->
+  <geom name="surf4_sandbag" type="box" size="1.0 1.0 0.005" pos="4.0 0 0.005"
+        material="mat_sandbag" priority="1"
+        friction="0.80 0.02 0.01" solref="0.06 1" solimp="0.75 0.90 0.01"/>
+  <!-- 沙地：摩擦较低，中等软 -->
+  <geom name="surf4_sand" type="box" size="1.0 1.0 0.005" pos="6.0 0 0.005"
+        material="mat_sand" priority="1"
+        friction="0.60 0.01 0.005" solref="0.05 1" solimp="0.85 0.92 0.005"/>
+  <!-- 碎石：较硬，中等摩擦 -->
+  <geom name="surf4_gravel" type="box" size="1.0 1.0 0.005" pos="8.0 0 0.005"
+        material="mat_gravel" priority="1"
+        friction="0.75 0.02 0.01" solref="0.02 1" solimp="0.95 0.98 0.001"/>
+</body>

@@ -1,0 +1,142 @@
+# ============================================================
+# G1 Depth 52000（InstinctLab g1_transition_depth_ppo_robust_rand / model_52000）
+# 部署配置
+#
+# 模型: exported/actor.onnx（CNN + Actor 已合并，无 policy normalizer）
+#   输入 observation[1, 5076]（float32）
+#   输出 action[1, 29]
+#
+# 观测拼接顺序（**顺序错一位不会报错，只会行为乱**）：
+#   depth_image(3帧×32×48=4608，oldest→newest)
+#   | velocity_command(3 × 1帧)
+#   | projected_gravity(3 × 5帧) | base_ang_vel(3 × 5帧)
+#   | joint_pos_rel(29 × 5帧) | joint_vel(29 × 5帧) | last_action(29 × 5帧)
+#   每一项内部的历史都是 oldest → newest（term-major；use_gym_history 必须缺省/false）
+#   合计 4608 + 3 + 15 + 15 + 145 + 145 + 145 = 5076
+#
+# 深度: 48x32（HxW，行优先，行 0 = 画面顶部），**平面 z 深度**，米制；
+#       训练处理 = clip(0, 3 m) / 3.0 → [0, 1]，无命中/超量程/贴脸(<0.05m) 写最远值 1.0
+#       来源 /dev/shm/depth52000_shm（unitree_mujoco 发布；实机由
+#       scripts/realsense_depth_shm_publisher.py --mode depth52000 发布）
+#       相机: torso_link, pos=(0.048127, 0.015, 0.437030) m, 下俯 34°,
+#             fovy 70°（48x32 → fovx ≈ 92.8°，fx=fy=22.8504 px）, 50 Hz 更新
+#
+# 训练原始快照: params/package/env.yaml（以它为准）；元数据: params/deploy_spec.json
+# 关节序: P1_JOINT_ORDER（IsaacLab articulation 序，与 llp/zx 相同）
+# ============================================================
+
+# 关节ID映射：policy 关节序（= P1_JOINT_ORDER / IsaacLab articulation 序）
+#             -> Unitree G1 29dof 硬件（DDS）电机序号
+joint_ids_map: [0, 6, 12,  1, 7, 13,  2, 8, 14,  3, 9,
+                15, 22,  4, 10,  16, 23,  5, 11,  17, 24,
+                18, 25,  19, 26,  20, 27,  21, 28]
+
+# 控制周期 (50 Hz = sim.dt 0.005 x decimation 4)
+step_dt: 0.02
+
+# 关节刚度 kp（policy 顺序；取自 params/package/env.yaml 的 actuators）
+stiffness: [
+  40.17923847137318, 40.17923847137318, 40.17923847137318, 99.09842777666113,
+  99.09842777666113, 28.50124619574858, 40.17923847137318, 40.17923847137318,
+  28.50124619574858, 99.09842777666113, 99.09842777666113,
+  14.25062309787429, 14.25062309787429, 28.50124619574858, 28.50124619574858,
+  14.25062309787429, 14.25062309787429, 28.50124619574858, 28.50124619574858,
+  14.25062309787429, 14.25062309787429, 14.25062309787429, 14.25062309787429,
+  14.25062309787429, 14.25062309787429,
+  16.77832748089279, 16.77832748089279, 16.77832748089279, 16.77832748089279
+]
+
+# 关节阻尼 kd（policy 顺序）
+damping: [
+  2.5578897650279457, 2.5578897650279457, 2.5578897650279457, 6.3088018534966395,
+  6.3088018534966395, 1.814445686584846, 2.5578897650279457, 2.5578897650279457,
+  1.814445686584846, 6.3088018534966395, 6.3088018534966395,
+  0.907222843292423, 0.907222843292423, 1.814445686584846, 1.814445686584846,
+  0.907222843292423, 0.907222843292423, 1.814445686584846, 1.814445686584846,
+  0.907222843292423, 0.907222843292423, 0.907222843292423, 0.907222843292423,
+  0.907222843292423, 0.907222843292423,
+  1.06814150219, 1.06814150219, 1.06814150219, 1.06814150219
+]
+
+# 默认关节位置（policy 顺序；对应 env.yaml init_state.joint_pos）
+default_joint_pos: [
+  -0.312, -0.312, 0.000, 0.000, 0.000, 0.000,
+  0.000, 0.000, 0.000, 0.669, 0.669,
+  0.200, 0.200, -0.363, -0.363, 0.200, -0.200, 0.000, 0.000,
+  0.000, 0.000, 0.600, 0.600, 0.000, 0.000,
+  0.000, 0.000, 0.000, 0.000
+]
+
+# 速度指令范围（env.yaml commands.base_velocity.ranges）
+commands:
+  base_velocity:
+    ranges:
+      lin_vel_x: [-2.0, 2.0]
+      lin_vel_y: [-1.5, 1.5]
+      ang_vel_z: [-1.5, 1.5]
+
+# ============================================================
+# 动作映射: q_target = action * 1.0 + default_joint_pos（clip=None）
+# ============================================================
+actions:
+  JointPositionAction:
+    clip: null
+    joint_names: [.*]
+    joint_ids: null
+    scale: [
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+      1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0
+    ]
+    offset: [
+      -0.312, -0.312, 0.000, 0.000, 0.000, 0.000,
+      0.000, 0.000, 0.000, 0.669, 0.669,
+      0.200, 0.200, -0.363, -0.363, 0.200, -0.200, 0.000, 0.000,
+      0.000, 0.000, 0.600, 0.600, 0.000, 0.000,
+      0.000, 0.000, 0.000, 0.000
+    ]
+
+# ============================================================
+# 观测: 组名 "observation"（= actor.onnx 输入名）
+#   项顺序 = 训练 concatenate_terms=false 的书写顺序（term-major）
+#   每项 history_length 独立：深度 3 帧、velocity_command 1 帧、其余 5 帧
+# ============================================================
+observations:
+  observation:
+    # 深度帧: State_Depth52000.cpp 的 depth52000_depth_image（48x32 单帧，
+    #         已归一化到 [0,1]；3 帧历史由 ObservationManager 维护）
+    depth52000_depth_image:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 3
+    depth52000_velocity_command:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 1
+    projected_gravity:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 5
+    base_ang_vel:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 5
+    joint_pos_rel:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 5
+    joint_vel_rel:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 5
+    last_action:
+      params: {}
+      clip: null
+      scale: null
+      history_length: 5

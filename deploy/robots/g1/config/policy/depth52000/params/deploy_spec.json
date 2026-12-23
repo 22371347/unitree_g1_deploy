@@ -1,0 +1,110 @@
+{
+  "meta": {
+    "tag": "G1_Depth_52000",
+    "package": "G1_Depth_52000_Sim2Sim_Minimal",
+    "onnx_sha256": "a8c1cf02e6cd0aa29f256a6ba405e16178bcffc62604cee8cf7345ff0060734c",
+    "source_checkpoint": "InstinctLab g1_transition_depth_ppo_robust_rand / model_52000.pt",
+    "created": "2026-12-18",
+    "raw_snapshot": "params/package/env.yaml（本次训练配置原始快照，冲突时以它为准）"
+  },
+  "policy": {
+    "onnx": {
+      "path": "exported/actor.onnx",
+      "input": "observation",
+      "input_dim": 5076,
+      "output": "action",
+      "output_dim": 29,
+      "normalizer": "none（ONNX 内无 policy 归一化器）"
+    },
+    "network": "CNN(depth_image 3x32x48 -> 32 latent) + Actor MLP(512,256,128) 已合并"
+  },
+  "observation": {
+    "total_dim": 5076,
+    "layout": "term-major（IsaacLab concatenate_terms=false；use_gym_history=false）",
+    "history_order": "oldest_first（每项内部最早帧在前）",
+    "schema": [
+      ["depth_image", 4608, {"shape": [3, 32, 48], "history": 3}],
+      ["velocity_command", 3, {"history": 1, "order": [1, 0, 0]}],
+      ["projected_gravity", 15, {"history": 5, "frame": 3}],
+      ["base_ang_vel", 15, {"history": 5, "frame": 3}],
+      ["joint_pos_rel", 145, {"history": 5, "frame": 29}],
+      ["joint_vel", 145, {"history": 5, "frame": 29}],
+      ["last_action", 145, {"history": 5, "frame": 29}]
+    ]
+  },
+  "depth": {
+    "component": "depth_image",
+    "width": 48,
+    "height": 32,
+    "frames": 3,
+    "flat_order": "frame,row,col（每帧 H×W 行优先，行 0 = 顶部）",
+    "data_type": "distance_to_image_plane（平面 z 深度）",
+    "normalization": "clip(0, 3.0 m) / 3.0 -> [0, 1]；无命中 = 最远值 1.0",
+    "min_distance_m": 0.05,
+    "max_range_m": 3.0,
+    "update_period_s": 0.02,
+    "update_hz": 50.0,
+    "mount_prim_path": "/World/envs/env_.*/Robot/torso_link",
+    "offset_pos_m": [0.04812725697526883, 0.015, 0.4370303957245772],
+    "offset_rot_wxyz": [0.9563047559630354, 0.0, 0.29237170472273677, 0.0],
+    "offset_convention": "world",
+    "down_pitch_deg": 34.0,
+    "fov_y_deg": 70.0,
+    "fov_x_deg": 92.8,
+    "intrinsics": {
+      "fx": 22.850368,
+      "fy": 22.850368,
+      "cx": 24.0,
+      "cy": 16.0,
+      "focal_length": 1.0,
+      "horizontal_aperture": 2.1006226146291294,
+      "vertical_aperture": 1.4004150764194194
+    },
+    "shm": "/dev/shm/depth52000_shm（float32, 32x48, 行优先, 米制, 顶部第一行）",
+    "noise_note": "训练开启强深度噪声 + 0-3 帧随机延迟；sim2sim/实机推理默认不主动加噪声"
+  },
+  "action": {
+    "type": "JointPositionAction",
+    "scale": 1.0,
+    "offset": "default_joint_pos",
+    "clip": null,
+    "formula": "q_target = default_joint_pos + 1.0 * action"
+  },
+  "joint": {
+    "order": "P1_JOINT_ORDER（IsaacLab articulation 序，同 llp/zx）",
+    "joint_ids_map": [0, 6, 12, 1, 7, 13, 2, 8, 14, 3, 9, 15, 22, 4, 10, 16, 23, 5, 11, 17, 24, 18, 25, 19, 26, 20, 27, 21, 28],
+    "stiffness_source": "params/package/env.yaml actuators",
+    "default_pose_source": "params/package/env.yaml init_state.joint_pos"
+  },
+  "commands": {
+    "type": "RobustFastLocomotionVelocityCommand",
+    "ranges": {
+      "lin_vel_x": [-2.0, 2.0],
+      "lin_vel_y": [-1.5, 1.5],
+      "ang_vel_z": [-1.5, 1.5]
+    },
+    "deploy": "摇杆/键盘 -> (vx, vy, wz) 机体系（按 ranges 限幅）"
+  },
+  "timing": {
+    "policy_dt_s": 0.02,
+    "policy_hz": 50.0,
+    "sim_dt_s": 0.005,
+    "decimation": 4
+  },
+  "scene": {
+    "asset_path": "instinctlab/assets/resources/unitree_g1/official_rev10/g1_29dof_rev_1_0.urdf",
+    "init_base_pos": [0.0, 0.0, 0.7585],
+    "vault_box": {
+      "size": [0.4, 10.0, 0.6],
+      "init_pos": [1.7, 0.5, 0.055],
+      "top_z": 0.355
+    },
+    "transition": {
+      "obstacle_probability": 0.6,
+      "distances": [0.8, 1.5, 2.2],
+      "box_lateral_range": [-0.15, 0.15],
+      "box_yaw_range": [-0.13962634015954636, 0.13962634015954636],
+      "forward_command": 1.0
+    }
+  }
+}
