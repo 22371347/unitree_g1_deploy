@@ -89,6 +89,8 @@ inline struct SimulationConfig
     bool hold_until_policy = true;  // manual workflow: hold at init pose until controller kp>0
     bool hold_until_policy_ready = false;
     bool headless = false;
+    bool position_servo = false;  // diagnostic: drive precompiled position actuators
+    bool depth_sim_time = false;  // schedule depth captures in sim time (pair with --sim-time-sync)
     std::string depth_stream = "llp";  // all | llp | php | g1depth | zx | depth52000 (comma-separated)
     bool sync_pd = false;  // startup/legacy default; auto uses mode1 sync / mode2 async
     bool pd_auto = true;   // auto: mode1 training=5ms sync, mode2 team scene=1kHz async; flags override
@@ -190,6 +192,8 @@ inline po::variables_map helper(int argc, char** argv)
         ("hold-until-policy", po::value<bool>(&config.hold_until_policy)->default_value(true)->zero_tokens()->implicit_value(true), "keep robot at initial pose until LowCmd kp>0 (default)")
         ("hold-until-policy-ready", po::bool_switch(&config.hold_until_policy_ready), "also wait until the first policy action is written")
         ("headless", po::bool_switch(&config.headless), "skip the interactive viewer rendering loop (depth cameras still run)")
+        ("position-servo", po::bool_switch(&config.position_servo), "diagnostic: the MJCF uses <position> actuators; drive them with LowCmd.q (+tau) instead of explicit torque PD")
+        ("depth-sim-time", po::bool_switch(&config.depth_sim_time), "schedule depth captures on simulation time; pair with g1_ctrl --sim-time-sync")
         ("depth-stream", po::value<std::string>(&config.depth_stream), "render only these depth streams: all|llp|php|g1depth|zx|depth52000|yf|yz (comma-separated)")
         ("sync-pd", po::bool_switch(&config.force_sync), "force synchronous PD for all states (default: automatic per state)")
         ("async-pd", po::bool_switch(&config.force_async), "force the asynchronous 1 kHz DDS bridge for all states")
@@ -234,9 +238,13 @@ inline po::variables_map helper(int argc, char** argv)
     if (!vm.count("scene")) {
         if (config.obstacle == "zx") {
             config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_climb_v2_zx.xml";
-        } else if (config.obstacle == "php" || config.obstacle == "g1depth" ||
-                   config.obstacle == "dx" || config.obstacle == "yz" ||
-                   is_field || is_surface4) {
+        } else if (config.obstacle == "g1depth" || config.obstacle == "dx") {
+            // dx/G1Depth 24801: 新 URDF (torso 6.78) + 0.055 m 手部接触球
+            config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1_rev1_handsphere.xml";
+        } else if (config.obstacle == "yz") {
+            // yz G1_A_RC1: course.mjb 同款 40-body + 0.0204 m 手部接触球
+            config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1_rev1_handsphere_yz_contact.xml";
+        } else if (config.obstacle == "php" || is_field || is_surface4) {
             config.robot_scene = "src/assets/robots/unitree_g1/xmls/scene_g1.xml";
         } else if (config.obstacle == "llp" || config.obstacle == "llp_train" ||
                    config.obstacle == "depth52000" || config.obstacle == "yf") {

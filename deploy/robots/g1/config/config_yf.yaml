@@ -21,9 +21,9 @@
 #        | joint_vel_rel(29) | last_action(29)
 #  动作: q_target = default_joint_pos + 1.0 * action（yf 专用关节序，
 #        deploy.yaml 的 joint_ids_map 已给出与硬件序的映射）
-#  ⚠️ 深度归一化: yf 原 deploy.yaml 未写明公式；默认按 PHP/holosoma 同口径
-#     depth_norm: pm0.5  → clip(0.3,3.0) 后 (d-0.3)/2.7 - 0.5 ∈ [-0.5,0.5]
-#     可改 depth_norm: 01（∈[0,1]）或 div3（d/3）做 A/B
+#  深度归一化: 原 deploy.yaml 未写公式；2026-12-26 A/B 结论：
+#     pm0.5 / div3 都会立刻倒，01（(d-0.3)/2.7 ∈[0,1]）才能站/走。
+#     当前默认 01。
 #
 #  按键（Yf 用 id 4，键盘 d）:
 #    键盘 a=Passive b=FixStand c=Velocity d=Yf
@@ -103,14 +103,17 @@ FSM:
       Velocity: RT + A.on_pressed
     policy_dir: config/policy/yf
     depth_shm: yf_depth_shm
-    # 深度归一化（yf 原包未写明；默认 PHP/holosoma 口径）: pm0.5 | 01 | div3
-    depth_norm: pm0.5
-    depth_delay_frames: 0     # 训练标注延迟 3~4 控制步（60~80ms），默认不加
+    # 深度归一化: A/B 证实 01 可用；pm0.5/div3 会倒
+    depth_norm: 01
+    depth_delay_frames: 3     # 训练标注 3~4 控制步；当前按控制步实现，3=训练主档
     disable_depth: false      # true -> 喂最远距离（A/B）
     command_mode: keyboard    # keyboard(摇杆/方向键) | fixed
     # fixed_cmd: [0.5, 0.0, 0.0]   # command_mode: fixed 时使用
-    # yf deploy.yaml max_orientation_angle = 1.55
-    bad_orientation_limit: 1.55
+    # yf deploy.yaml max_orientation_angle = 1.55（训练阈值）。
+    # 与 D50/LLP 同理：C++ 是“纯倾角”检查，没有骨盆高度项，1.55 可能在上箱高姿态时误触发；
+    # 这里给 2.0 rad 的部署裕量。注意：若日志触发时骨盆高度已经 <0.2 m，那是真实摔倒，
+    # 不是这条保护的误判，需要查 yf 的 position plant/checkpoint。见根因报告 §3.4。
+    bad_orientation_limit: 2.0
 
 # =====================================================================
 #  健康日志 (g1_health_logger)

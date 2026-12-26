@@ -130,6 +130,11 @@ bool PrepareContext();
 // matches the training Play delay used by config_climb_depth_ppo_30000.
 void SetZxDepthDelay(double seconds);
 
+// Schedule non-zx depth captures on simulation time (d->time) instead of wall
+// clock.  Must be used together with g1_ctrl --sim-time-sync, otherwise the
+// policy and camera run on different time bases (train uses sim time for both).
+void SetSimTimeMode(bool enabled);
+
 // Resolve the camera element, bind the offscreen context to the calling
 // (physics) thread, build the mjrContext / mjvScene and create the shm block.
 // Must be called once after the model is loaded, from the thread that will call

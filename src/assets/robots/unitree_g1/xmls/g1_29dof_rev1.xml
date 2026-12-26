@@ -144,6 +144,8 @@
             <camera name="depth52000_depth" pos="0.048127 0.015 0.437030" quat="0.62433823 0.33196653 -0.33196653 -0.62433823" fovy="70"/>
             <!-- yf depth4000：torso_link pos(0.0576235,0.01753,0.42987)、下俯 47.6°（同 zx 姿态）；
                  内参 fx=25.2907/fy=28.8648/cx=24/cy=16（48x32 非方形像素），由 pinhole raycast 使用 -->
+            <camera name="g1depth_camera" pos="0.0576235 0.01753 0.41987" quat="0.65925248 0.25570719 -0.25570719 -0.65925248" fovy="58"/>
+            <camera name="d435i_depth" pos="0.01 0.01 0.44" quat="0.60290764 0.37585401 -0.362958 -0.60290764" fovy="58.5953"/>
             <camera name="yf_depth" pos="0.0576235 0.01753 0.42987" quat="0.65925248 0.25570719 -0.25570719 -0.65925248" fovy="58"/>
             <inertial pos="0.000931 0.000346 0.15082" mass="6.78" fullinertia="0.05905 0.047014 0.025652 3.3302E-05 -0.0017715 -2.2399E-05" />
             <joint name="waist_pitch_joint" type="hinge" axis="0 1 0" range="-0.52 0.52" armature="0.00721945" actuatorfrcrange="-50 50" />

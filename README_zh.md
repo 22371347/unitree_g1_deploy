@@ -331,9 +331,21 @@ cd deploy/robots/g1/build
 > 加上 `-c`：`./g1_ctrl -n lo -c config_php.yaml`。
 
 **`-o` 预设置（同时选场景/模型/深度/障碍物）**：全版本的场景各自带的深度相机不同：
-Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP/G1Depth/Yz 用 `scene_g1.xml`
-（d435i_depth / g1depth_camera）、LLP/Yf/Depth52000 用 `scene_g1_rev1.xml`（llp_depth / yf_depth / depth52000_depth）。`-o` 预设选择如下：
-不传 `-s`/`--depth-stream` 时自动应用；显式 `-s`/`--depth-stream` 优先。
+Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP 用 `scene_g1.xml`（d435i_depth）、
+G1Depth/dx 用 `scene_g1_rev1_handsphere.xml`（rev1 + 0.055 m 手部球 + g1depth_camera）、
+Yz 用 `scene_g1_rev1_handsphere_yz_contact.xml`（rev1 + 0.0204 m 手球 + 0.6/0.9 接触 + yz_depth）、
+LLP/Yf/Depth52000 用 `scene_g1_rev1.xml`（llp_depth / yf_depth / depth52000_depth）。
+`-o` 预设选择如下：不传 `-s`/`--depth-stream` 时自动应用；显式 `-s`/`--depth-stream` 优先。
+
+> **2026-12-26 根因修复（先读）**：PRIME 下深度 GL 上下文失效已修；
+> yz 的 `projected_gravity` 改为 torso 系；dx 的深度延迟/`world_x`/模型/时间基准已对齐；
+> yf 深度归一化改为 01；yf 纯倾角阈值从 1.55 提到 2.0（当前默认实测未触发，仍是箱前停）。
+> **D50/D51 full-route 的 `config_d50_vault` 纯倾角保护已从 1.2 提到 2.0**
+> （训练口径是「倾角>1.2 且骨盆<0.45m」，C++ 无高度项，1.2 会误触发；full route 0/3→2/3）。
+> **精确 sim2sim 必须让策略与深度相机使用同一时间基准**：
+> 仿真端加 `--depth-sim-time`，控制端加 `--sim-time-sync --wait-fresh-lowstate`。
+> 完整证据、各策略 A/B 与仍未闭环项见
+> [`doc/sim2sim_root_cause_20261226_zh.md`](doc/sim2sim_root_cause_20261226_zh.md)。
 
 | `-o`（或默认） | robot_scene | depth_stream | 障碍物 |
 |---|---|---|---|
@@ -343,9 +355,9 @@ Zx 用 `scene_climb_v2_zx.xml`（zx_depth）、PHP/G1Depth/Yz 用 `scene_g1.xml`
 | `llp_train` | `scene_g1_rev1.xml` | `llp` | LLP 训练摆放 |
 | `depth52000` | `scene_g1_rev1.xml` | `depth52000` | Depth 52000 训练等价箱（0.4×10×0.6，露出 0.355 m，近边 `--obstacle-dist`） |
 | `php` | `scene_g1.xml` | `php` | PHP 单块越障箱（`php_obstacle_box.xml`） |
-| `g1depth`（别名 `dx`） | `scene_g1.xml` | `g1depth` | G1Depth/dx 训练等价箱（0.4×10×0.6 m，箱心 z=0.055 → 顶 0.355 m，近边 8.017 m，y=−0.118 m） |
+| `g1depth`（别名 `dx`） | `scene_g1_rev1_handsphere.xml` | `g1depth` | G1Depth/dx 训练等价箱（0.4×10×0.6 m，箱心 z=0.055 → 顶 0.355 m，近边 8.017 m，y=−0.118 m） |
 | `yf` | `scene_g1_rev1.xml` | `yf` | yf depth4000 训练箱（`deploy.yaml box`：1.483×0.704×0.660 m，中心 (2.382,-0.147,0.256)，顶面 0.586 m，yaw −96.2°） |
-| `yz` | `scene_g1.xml` | `yz` | yz G1_A_RC1 单箱（`singlebox_m0.xml`：1.346×0.716×0.754 m，中心 (1.944,-0.135,0.377)，顶面 0.754 m） |
+| `yz` | `scene_g1_rev1_handsphere_yz_contact.xml` | `yz` | yz G1_A_RC1 单箱（`singlebox_m0.xml`：1.346×0.716×0.754 m，中心 (1.944,-0.135,0.377)，顶面 0.754 m） |
 | `field`（别名 `terrain` / `php_field`） | `scene_g1.xml` | `php` | 实验室实测障碍场（`php_field_terrain.xml`：缓坡 + 平台 + 台阶 + 栏杆） |
 | `surface4`（别名 `surface` / `ground4`） | `scene_g1.xml` | `php` | 四块 2×2 m 地面（沿 +x：草坪 x1-3 → 沙袋 x3-5 → 沙地 x5-7 → 碎石 x7-9） |
 | `none` | 保持当前场景 | 保持当前深度 | 关掉运行期障碍物 |
@@ -586,6 +598,11 @@ yz 包是**固定档单箱越障**方案：同一套 96 维本体观测 + 58×87
 按前方距离**自动切换**，200 Hz PD + 前馈力矩（不走 ManagerBasedRLEnv），因此使用独立的
 `State_Yz`。
 
+> **2026-12-26 修复**：`projected_gravity` / 反馈四元数 / heading yaw 已改为 **torso_link 系**
+> （原 C++ 用 pelvis；这是 yz C++ 与 `course.mjb` 的关键契约差异）。`-o yz` 现在使用
+> 40-body rev1 + 0.0204 m 手部球 + 0.6/0.9 接触参数。注意：修后 C++ 仍未能复现组员的
+> 72/72；`course.mjb` 的碰撞集/position plant/单进程时序与 C++ 还不完全一致，详见报告。
+
 - **资产**：`config/policy/yz/`
   - `exported/walk.onnx`（model_23000_v1_96）、`exported/climb.onnx`（dst96_res6_a7it40）：
     输入 `obs[1,96]` + `student_depth[1,1,58,87]` → `actions[1,29]`
@@ -653,16 +670,18 @@ python3 scripts/llp_depth_viewer.py --shm yz_depth_shm --width 106 --height 60 -
   （fovx 87° × fovy 58°，下俯 47.6°，torso 位置 `(0.0576235, 0.01753, 0.42987)`），30 Hz，量程 [0.3,3.0]。
   因 MuJoCo 单个 fovy 无法表达 `fx≠fy` 的非方形像素，仿真侧该流改用**逐像素 pinhole raycast**
   （`/dev/shm/yf_depth_shm`，`-o yf`）；实机侧 `realsense_depth_shm_publisher.py --mode yf`。
-  > ⚠️ **待与 yf 确认**：原包未写明深度归一化公式，本仓默认按 PHP/holosoma 口径
-  > `clip(0.3,3.0) → (d−0.3)/2.7−0.5`（`config_yf.yaml` 的 `depth_norm: pm0.5`；
-  > 可切换 `01` / `div3` 做 A/B）。另外原包标注「调用方补 3~4 个控制步的训练延迟」，
-  > 默认 `depth_delay_frames: 0` 未加，需要复现时再设 3 或 4。
+  > **2026-12-26 A/B**：`depth_norm=pm0.5` 与 `div3` 都会进入即倒；`01`
+  > （`(d−0.3)/2.7 ∈[0,1]`）才能站/走，已设为默认。原包标注「调用方补 3~4 个控制步
+  > 的训练延迟」，C++ 已按**控制步**实现（当前 3）。另外 ONNX metadata 是
+  > `model_7700.pt`，deploy.yaml 却写 `model_4000.pt`，需向 yf 确认成功 sim2sim 用的权重。
+  > 详见 `doc/sim2sim_root_cause_20261226_zh.md`。
 - **速度指令**：摇杆 / 方向键（`vx=ly, vy=-lx, wz=-rx`，范围 `x/y ±0.5, wz ±1`）；
   训练主分布 `x∈[0,0.5], y=0, wz=0`，`deploy.yaml` 的 `fixed_command=[0.5,0,0]`；
   可用 `--cmd 0.5 0 0` 或 `config_yf.yaml` 的 `command_mode: fixed` 复现。
 - **配置项**（`config_yf.yaml` 的 `FSM.Yf`）：`policy_dir`、`depth_shm`、`depth_norm`（`pm0.5|01|div3`）、
   `depth_delay_frames`、`disable_depth`、`command_mode`（`keyboard|fixed`）、`fixed_cmd`、
-  `bad_orientation_limit`（deploy.yaml `max_orientation_angle=1.55`）。
+  `bad_orientation_limit`（deploy.yaml `max_orientation_angle=1.55`；C++ 无高度项，部署兜底设为 2.0，
+  当前 `-o yf` 实测不触发，见根因报告 §3.4）。
 
 ```bash
 # 终端1：rev1 场景 + yf 深度（48x32 pinhole）+ yf 训练箱
@@ -691,8 +710,10 @@ dx 包 `G1_new_URDF_training_review_20261208` 经核对与仓库已有 `G1Depth`
 - 仿真（训练等价障碍）：`./unitree_mujoco -o g1depth --init-pose ../init_pose_llp.yaml`（或 `-o dx`）。
   `-o g1depth` / `-o dx` 现在摆的是 24801 的**训练越障箱**：0.4×10×0.6 m、箱心 z=0.055（顶面 0.355 m）、
   近边 8.017 m、横向偏置 y=−0.118 m（等价训练世界 robot=(-6.517, 0.618, 0.770)、box near x=1.5、y=0.5；
-  与此前误用的 PHP 单块窄箱不同）。训练/审阅包仿真验收用世界 +X 1 m/s 指令：可设 `command_mode: world_x`，
-  或 stick 模式加 `--cmd 1.0 0 0`。
+  与此前误用的 PHP 单块窄箱不同）。训练/审阅包仿真验收用**世界 +X 1 m/s + yaw 纠偏**；
+  本仓默认 `command_mode: world_x`。`--cmd 1 0 0` 是机体系固定指令，**不含 yaw 纠偏**，
+  不能等价替代；`-o dx` 现在使用 rev1+0.055 m 手球模型，深度延迟 3 控制步。
+  精确仿真请成对加：仿真 `--depth-sim-time`，控制 `--sim-time-sync --wait-fresh-lowstate`。
 - 控制：`./g1_ctrl -n lo -c config_dx.yaml`（按 `d` 进 G1Depth）。
   **倾角安全终止已在代码里关闭**：`State_G1Depth` 此前总会注册 `bad_orientation`（缺省 1.0 rad，`<=0` 也不关闭），
   翻越时误切 Passive 摔倒；现与 `State_Zx`/`State_Yz` 同口径：缺省 0（不注册检查），仅显式 `>0` 才启用，
@@ -757,7 +778,12 @@ tmux new -s 1
 **4.3.5 深度感知策略的实机深度链路（PHP / LLP / G1Depth / ZX / Depth52000 / Yf / Yz，实机必做）**
 
 PHP / LLP / G1Depth / ZX / Depth52000 / Yf / Yz 都是**深度感知**策略，实机上必须有一个「D435i → `/dev/shm/<shm>`」的发布器在跑
-（同一脚本用 `--mode` 选择契约，默认 `php`；`dx` 是 `g1depth` 的别名）。否则对应 `State_*` 找不到该 shm 时只会打一条 warning，
+（同一脚本用 `--mode` 选择契约，默认 `php`；`dx` 是 `g1depth` 的别名）。
+**`g1_ctrl` 不会启动发布器、也不会创建 shm**；并且 `g1_ctrl` 与发布器必须在**同一台机器**上
+（共享本机 `/dev/shm`）：在机器人板载机跑 `g1_ctrl` 最稳妥；如果 `g1_ctrl` 在 PC 上、发布器在机器人上，
+两边 shm 不通，控制器只会看到全远场。另外 `scripts/realsense_depth_shm_publisher.py` **不在 `deploy` 包里**，
+需要单独 scp 到机器人（如 `~/wu/`），并确认机器人系统 Python 有 `pyrealsense2`/`numpy`。
+否则对应 `State_*` 找不到该 shm 时只会打一条 warning，
 然后把整幅深度填成全远场（PHP/G1Depth/Depth52000/Yf/Yz = 3.0 m，LLP/ZX = 5.0 m）——策略等于蒙眼，
 表现为「站着不动 / 步态迟钝 / 对着台阶直接撞上去」。PHP 的日志自查：
 

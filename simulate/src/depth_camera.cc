@@ -93,6 +93,8 @@ struct StreamState {
   std::vector<int>  hidden_geoms;   // geoms temporarily hidden while rendering
   std::vector<int>  hidden_groups;  // their original geom groups
   std::chrono::steady_clock::time_point last;
+  double            next_sim = 0.0;
+  bool              sim_started = false;
   bool              ready = false;
 
   // ---- zx training-proxy raycast state (simulation-time driven) ----
@@ -118,6 +120,7 @@ StreamState g_streams[kNumStreams];
 // Extra latency applied to zx depth frames before publishing (training Play
 // uses 20 ms; see config_climb_depth_ppo_30000).
 double g_zx_delay_s = 0.02;
+bool g_sim_time = false;
 
 // Hyperbolic inverse-projection coefficients (mirrors mujoco.Renderer).
 float g_coef_c = 0.0f;
@@ -357,6 +360,7 @@ void PublishZxProxy(mjModel* m, mjData* d, StreamState& s, const StreamCfg& cfg)
 }  // namespace
 
 void SetZxDepthDelay(double seconds) { g_zx_delay_s = seconds; }
+void SetSimTimeMode(bool enabled) { g_sim_time = enabled; }
 
 void ConfigureStreams(const std::string& spec) {
   if (spec.empty() || spec == "all") {
@@ -402,7 +406,10 @@ bool PrepareContext() {
   GLFWwindow* prev = glfwGetCurrentContext();
 
   glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-  glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_FALSE);
+  // Keep the default double-buffered framebuffer.  GLFW_DOUBLEBUFFER=FALSE
+  // makes GLXFBConfig selection fail for this hidden context under NVIDIA
+  // PRIME offload on hybrid-graphics desktops, which silently disables all
+  // depth rendering.  This context renders offscreen only and never swaps.
   glfwWindowHint(GLFW_DEPTH_BITS, 24);
   g_win = glfwCreateWindow(kWidth, kHeight, "php_depth_offscreen", nullptr, nullptr);
   glfwDefaultWindowHints();
@@ -439,6 +446,8 @@ void Init(mjModel* m) {
       std::fill(s.shm.data(), s.shm.data() + s.raw.size(), cfg.far_sentinel);
     }
     s.last = std::chrono::steady_clock::time_point{};
+    s.next_sim = 0.0;
+    s.sim_started = false;
     s.ready = false;
     if (!(g_enabled_mask & (1u << i))) {
       std::printf("[depth_camera] stream '%s' disabled by depth_stream selection\n", cfg.shm_name);
@@ -563,8 +572,18 @@ void MaybeUpdate(mjModel* m, mjData* d) {
     const auto& cfg = kStreams[i];
     if (!s.ready) continue;
     if (cfg.proxy_raycast) { PublishZxProxy(m, d, s, cfg); continue; }
-    if (!Due(now, s.last, cfg.hz)) continue;
-    s.last = now;
+    if (g_sim_time) {
+        if (!s.sim_started) {
+            s.sim_started = true;
+            s.next_sim = d->time;
+        }
+        if (d->time + 1e-9 < s.next_sim) continue;
+        s.next_sim += 1.0 / cfg.hz;
+        while (s.next_sim <= d->time + 1e-9) s.next_sim += 1.0 / cfg.hz;
+    } else {
+        if (!Due(now, s.last, cfg.hz)) continue;
+        s.last = now;
+    }
     if (cfg.pinhole_raycast) {
       std::vector<float> pixels = CapturePinhole(m, d, s.cam_id, cfg);
       std::memcpy(s.shm.data(), pixels.data(), pixels.size() * sizeof(float));

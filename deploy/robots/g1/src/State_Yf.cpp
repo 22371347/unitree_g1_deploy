@@ -184,8 +184,11 @@ void State_Yf::ConfigureDepth(const std::string& shm_name, bool disable_depth,
         g_norm_mode = NORM_01;
     } else if (norm_mode == "div3" || norm_mode == "div_3") {
         g_norm_mode = NORM_DIV3;
-    } else {
+    } else if (norm_mode == "pm0.5" || norm_mode == "pm05") {
         g_norm_mode = NORM_PM05;
+    } else {
+        spdlog::warn("[State_Yf] unknown depth_norm '{}', using 01", norm_mode);
+        g_norm_mode = NORM_01;
     }
     g_depth_delay_frames = std::max(0, delay_frames);
     g_norm_frame.assign(DEPTH_FRAME_DIM, FarNormalized());
@@ -269,22 +272,30 @@ REGISTER_OBSERVATION(yf_depth_image)
         std::fill(g_raw_frame.begin(), g_raw_frame.end(), DEPTH_FAR);
     }
 
-    const std::vector<float>* src = &g_raw_frame;
-    if (g_depth_delay_frames > 0) {
-        if (g_depth_ring.empty() || g_depth_prev != g_raw_frame) {
-            g_depth_ring.push_back(g_raw_frame);
-            while (static_cast<int>(g_depth_ring.size()) > g_depth_delay_frames + 1) {
-                g_depth_ring.pop_front();
-            }
-            g_depth_prev = g_raw_frame;
-        }
-        if (!g_depth_ring.empty()) src = &g_depth_ring.front();
-    }
-
+    // 训练口径（ONNX metadata）：调用方补 3~4 个**控制步**延迟。
+    // 不能按“相机帧”延迟：yf 相机 30 Hz、策略 50 Hz，3 个相机帧约 100 ms，
+    // 比 3 个控制步（60 ms）多 40 ms。这里在每个策略步推进一次 buffer，
+    // 与 dx/DepthTraining 的 [-1-delay] 语义一致。
+    std::vector<float> latest(DEPTH_FRAME_DIM);
     for (size_t i = 0; i < DEPTH_FRAME_DIM; ++i) {
-        g_norm_frame[i] = NormalizeDepth((*src)[i]);
+        latest[i] = NormalizeDepth(g_raw_frame[i]);
     }
-    return g_norm_frame;
+    g_norm_frame = latest;
+
+    if (g_depth_delay_frames <= 0) return latest;
+
+    if (env->episode_length.load() == 0) {
+        g_depth_ring.clear();
+        for (int k = 0; k <= g_depth_delay_frames; ++k)
+            g_depth_ring.push_back(latest);
+    } else {
+        g_depth_ring.push_back(latest);
+        while (static_cast<int>(g_depth_ring.size()) > g_depth_delay_frames + 1)
+            g_depth_ring.pop_front();
+        while (static_cast<int>(g_depth_ring.size()) < g_depth_delay_frames + 1)
+            g_depth_ring.push_front(latest);
+    }
+    return g_depth_ring.front();
 }
 
 } // namespace mdp
@@ -314,7 +325,7 @@ State_Yf::State_Yf(int state_mode, std::string state_string)
     const bool disable_depth =
         cfg["disable_depth"] ? cfg["disable_depth"].as<bool>() : false;
     const std::string norm_mode =
-        cfg["depth_norm"] ? cfg["depth_norm"].as<std::string>() : "pm0.5";
+        cfg["depth_norm"] ? cfg["depth_norm"].as<std::string>() : "01";
     const int delay_frames =
         cfg["depth_delay_frames"] ? cfg["depth_delay_frames"].as<int>() : 0;
     ConfigureDepth(shm_name, disable_depth, norm_mode, delay_frames);
@@ -346,9 +357,11 @@ State_Yf::State_Yf(int state_mode, std::string state_string)
         spdlog::info("[State_Yf] command_mode={} (joystick/keyboard)", cmd_mode);
     }
 
-    // 安全检测：倾角超限 -> Passive（yf deploy.yaml max_orientation_angle=1.55）
+    // 安全检测：倾角超限 -> Passive。
+    // 训练/deploy 的 max_orientation_angle=1.55，但 C++ 是纯倾角（无骨盆高度项）；
+    // 部署兜底给 2.0 rad 裕量，config_yf.yaml 显式设置。
     const float limit = cfg["bad_orientation_limit"]
-        ? cfg["bad_orientation_limit"].as<float>() : 1.55f;
+        ? cfg["bad_orientation_limit"].as<float>() : 2.0f;
     if (limit > 0.0f) {
         registered_checks.emplace_back(
             std::make_pair(
@@ -365,6 +378,9 @@ State_Yf::State_Yf(int state_mode, std::string state_string)
                     return bad;
                 },
                 FSMStringMap.right.at("Passive")));
+        spdlog::info("[State_Yf] bad_orientation check enabled (limit={:.2f} rad)", limit);
+    } else {
+        spdlog::info("[State_Yf] bad_orientation check DISABLED (limit={:.2f} rad)", limit);
     }
 }
 

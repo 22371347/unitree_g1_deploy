@@ -81,9 +81,11 @@ zx_box_z: -1.0          # 箱中心 z；<0 = 底面贴地
 # all | llp | php | g1depth | zx | depth52000 | yf | yz，可逗号分隔。
 # 当前 config.yaml 默认是 Zx 场景（scene_climb_v2_zx + depth zx）。
 # -o 预设会自动切换 scene/depth：llp → rev1/llp，php → scene_g1/php，
-# g1depth（别名 dx）→ scene_g1/g1depth + 24801 训练箱（0.4×10×0.6，顶 0.355 m，
+# g1depth（别名 dx）→ rev1+0.055m 手球/g1depth + 24801 训练箱（0.4×10×0.6，顶 0.355 m，
 #   近边 8.017 m，y=-0.118），zx → Zx 场景/zx，
 # depth52000 → rev1/depth52000（48x32、3 m、50 Hz），
-# yf → rev1/yf（48x32 pinhole、3 m、30 Hz），yz → scene_g1/yz（106x60、3 m、30 Hz、隐藏机器人）；
+# yf → rev1/yf（48x32 pinhole、3 m、30 Hz），
+# yz → rev1+0.0204m 手球+0.6/0.9 接触/yz（106x60、3 m、30 Hz、隐藏机器人）；
 # none 保留当前场景/深度。
+# 与 --sim-time-sync 配对：仿真端加 --depth-sim-time，使深度相机也按仿真时间调度。
 depth_stream: "zx"

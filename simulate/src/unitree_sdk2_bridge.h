@@ -185,6 +185,29 @@ public:
         if (!mj_data_) return;
         std::lock_guard<std::mutex> lock(lowcmd->mutex_);
         bool any_active = false;
+        if (g_position_drive.load()) {
+            for (int i = 0; i < num_motor_; ++i) {
+                auto& m = lowcmd->msg_.motor_cmd()[i];
+                // The MJCF owns kp/kv; only q target and feed-forward bias are
+                // taken from LowCmd.  This matches course.py's position servos.
+                mj_model_->actuator_biasprm[3 * i + 0] = m.tau();
+                mj_data_->ctrl[i] = m.q();
+                if (m.kp() > 1e-6) any_active = true;
+            }
+            if (any_active) {
+                g_lowcmd_active.store(true);
+                static bool first_active_printed = false;
+                if (!first_active_printed) {
+                    first_active_printed = true;
+                    const auto& c = lowcmd->msg_.motor_cmd();
+                    std::printf("[bridge] position-drive first LowCmd: "
+                                "m0(q=%.4f kp=%.2f kd=%.3f tau=%.3f)\n",
+                                c[0].q(), c[0].kp(), c[0].kd(), c[0].tau());
+                    std::fflush(stdout);
+                }
+            }
+            return;
+        }
         for (int i(0); i < num_motor_; i++) {
             auto& m = lowcmd->msg_.motor_cmd()[i];
             double torque = m.tau() +

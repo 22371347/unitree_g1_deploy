@@ -9,6 +9,9 @@
 #  （control_contract.json box_size=(0.4,10.0,0.6) + 训练世界 robot=(-6.517,
 #   0.618,0.770)、box near x=1.5 / y=0.5 的相对摆放）。
 #  本预设 = 公共状态(Passive / FixStand / Velocity) + G1Depth 感知策略
+#  命令：默认 command_mode: world_x（训练世界 +X + yaw 纠偏）；--cmd 固定机体系不等价。
+#  深度：3 控制步延迟；-o g1depth 使用 rev1+0.055 m 手球模型；仿真需
+#        --depth-sim-time 与控制端 --sim-time-sync 成对使用。
 #  与默认 config.yaml 的唯一区别：多了 G1Depth 状态及其切换条件。
 #
 #  策略来源：G1_depth_deploy_24801_review（组员已通过 MuJoCo sim2sim）
@@ -104,12 +107,13 @@ FSM:
       FixStand: LT + up.on_pressed
       Velocity: RT + A.on_pressed
     policy_dir: config/policy/g1depth
-    depth_shm: g1depth_depth_shm   # 与仿真/实机发布端一致
+    depth_shm: g1depth_depth_shm
+    depth_delay_frames: 3   # 训练深度延迟 3 个控制步（训练随机 3~4）
     disable_depth: false           # true -> 零 latent（A/B 测试）
     # stick  : 摇杆给机体系速度指令（默认，仿真用方向键 / 手柄）
     # world_x: 复现审阅包 sim2sim 的通过用例——恒定向世界 +X 1 m/s，
     #          并叠加航向纠偏 wz = clip(-1.5*yaw, -0.8, 0.8)
-    command_mode: stick
+    command_mode: world_x
     # 姿态保护阈值(rad)：<=0 关闭（代码缺省已改为 0：不注册该检查）。
     # 审阅包 evidence 翻箱峰值倾角 ≈ 78.8°(1.38 rad)，MuJoCo 仿真中更大，
     # 之前 1.6 rad 也会在翻越中途触发 -> Passive 摔倒；翻越测试请保持 0。

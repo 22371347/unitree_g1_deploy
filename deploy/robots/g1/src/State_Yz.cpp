@@ -16,6 +16,7 @@
 #include <spdlog/spdlog.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -103,6 +104,41 @@ std::vector<float> g_med9;
 // 仿真就绪握手（与 State_Llp/State_Depth52000 共用 sim shm 名）
 uint32_t* g_policy_ready_shm = nullptr;
 constexpr size_t POLICY_READY_BYTES = sizeof(uint32_t);
+float* g_simtime_shm = nullptr;
+constexpr size_t SIMTIME_BYTES = sizeof(float);
+
+void AttachSimTime()
+{
+    if (g_simtime_shm) return;
+    int fd = shm_open("llp_simtime_shm", O_RDONLY, 0);
+    if (fd < 0) return;
+    void* p = mmap(nullptr, SIMTIME_BYTES, PROT_READ, MAP_SHARED, fd, 0);
+    ::close(fd);
+    if (p == MAP_FAILED) return;
+    g_simtime_shm = static_cast<float*>(p);
+}
+
+void DetachSimTime()
+{
+    if (g_simtime_shm) {
+        munmap(g_simtime_shm, SIMTIME_BYTES);
+        g_simtime_shm = nullptr;
+    }
+}
+
+uint32_t ReadLowStateTick()
+{
+    std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
+    return FSMState::lowstate->msg_.tick();
+}
+
+void WaitLowStateTick(uint32_t target_ms)
+{
+    for (int k = 0; k < 200; ++k) {
+        if (ReadLowStateTick() >= target_ms) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
 
 void AttachPolicyReady()
 {
@@ -319,6 +355,9 @@ struct State_Yz::Impl
     double heading_integral = 0.0;
     std::chrono::steady_clock::time_point next_ctrl;
     bool policy_ready_set = false;
+    bool sim_sync = false;
+    bool sim_sync_initialized = false;
+    double next_ctrl_sim = 0.0;
 
     // depth delay ring（按策略步）
     struct DepthSnap {
@@ -342,6 +381,22 @@ struct State_Yz::Impl
     double max_abs_action = 0.0;
 
     // ---- 内部方法 ----
+    // yz 训练/回归的 LowState 来自 torso_link（course.mjb: d.xquat[b.torso]），
+    // 而 Unitree LowState 的 IMU 在 C++ 仿真/实机上对应 pelvis。用腰三关节把
+    // pelvis 姿态链接到 torso，gravity 与反馈四元数都必须用 torso 系。
+    Eigen::Quaternionf TorsoQuat() const
+    {
+        const auto& d = art->data;
+        Eigen::Quaternionf q = d.root_quat_w;
+        q = q * Eigen::Quaternionf(Eigen::AngleAxisf(
+                d.joint_pos[12], Eigen::Vector3f::UnitZ()));
+        q = q * Eigen::Quaternionf(Eigen::AngleAxisf(
+                d.joint_pos[13], Eigen::Vector3f::UnitX()));
+        q = q * Eigen::Quaternionf(Eigen::AngleAxisf(
+                d.joint_pos[14], Eigen::Vector3f::UnitY()));
+        return q.normalized();
+    }
+
     double HeadingTrim(double yaw, double target_deg, float dt = 0.02f)
     {
         const double kp = 0.020, ki = 0.001, bias = -0.12;
@@ -360,7 +415,7 @@ struct State_Yz::Impl
         long idx = std::clamp<long>(i, 0, FB_LEN - 1);
         const double* r = &g_ref[static_cast<size_t>(idx) * FB_REF];
         const float* K = &g_K[static_cast<size_t>(idx) * NUM_DOF * FB_OBS];
-        const Eigen::Quaternionf& q = art->data.root_quat_w;
+        const Eigen::Quaternionf q = TorsoQuat();
         const double qr[4] = {r[0], r[1], r[2], r[3]};
         const double qv[4] = {q.w(), q.x(), q.y(), q.z()};
         const double dot = qr[0] * qv[0] + qr[1] * qv[1] + qr[2] * qv[2] + qr[3] * qv[3];
@@ -395,7 +450,9 @@ struct State_Yz::Impl
     {
         const auto& d = art->data;
         obs96.resize(96);
-        for (int i = 0; i < 3; ++i) obs96[i] = d.projected_gravity_b[i];
+        const Eigen::Vector3f gravity =
+            TorsoQuat().conjugate() * Eigen::Vector3f(0.0f, 0.0f, -1.0f);
+        for (int i = 0; i < 3; ++i) obs96[i] = gravity[i];
         for (int i = 0; i < 3; ++i) obs96[3 + i] = d.root_ang_vel_b[i];
         for (int i = 0; i < NUM_DOF; ++i)
             obs96[6 + i] = static_cast<float>(d.joint_pos[i] - DEFAULT_Q[i]);
@@ -485,7 +542,7 @@ struct State_Yz::Impl
             (has_heading_target || events.size() >= 3) && !active &&
             (events.empty() || events.size() >= 3) && dist_valid && dist > 1.15f;
         if (heading_cond) {
-            const double yaw = YawDegFromQuat(art->data.root_quat_w) -
+            const double yaw = YawDegFromQuat(TorsoQuat()) -
                                art->data.joint_pos[12] * 180.0 / M_PI;
             const double target_deg = has_heading_target ? heading_target : 0.0;
             desired[12] = static_cast<float>(static_cast<double>(desired[12]) +
@@ -661,11 +718,15 @@ State_Yz::State_Yz(int state_mode, std::string state_string)
         registered_checks.emplace_back(
             std::make_pair(
                 [this, limit]() -> bool {
-                    const auto& g = impl->art->data.projected_gravity_b;
+                    // 与 policy 的 projected_gravity 同源：yz 训练/回归用 torso_link。
+                    const Eigen::Vector3f g =
+                        impl->TorsoQuat().conjugate() * Eigen::Vector3f(0.0f, 0.0f, -1.0f);
                     return std::fabs(std::acos(std::clamp(-g[2], -1.0f, 1.0f))) > limit;
                 },
                 FSMStringMap.right.at("Passive")));
         spdlog::info("[State_Yz] bad_orientation check enabled (limit={:.2f} rad)", limit);
+    } else {
+        spdlog::info("[State_Yz] bad_orientation check DISABLED (limit={:.2f} rad)", limit);
     }
 }
 
@@ -675,6 +736,13 @@ void State_Yz::enter()
 {
     AttachDepth(g_shm_name);
     AttachPolicyReady();
+    if (sim2real::diag.sim_time_sync) {
+        AttachSimTime();
+        if (g_simtime_shm)
+            spdlog::info("[State_Yz] using shared-memory sim clock for timing");
+        else
+            spdlog::warn("[State_Yz] sim clock shm unavailable; using wall-clock timing");
+    }
     impl->policy_ready_set = false;
 
     // 读当前状态：target 从实测 q 起步，last_action/desired 清零
@@ -704,6 +772,9 @@ void State_Yz::enter()
     impl->hz_n = 0;
     impl->policy_hz = 0.0;
     impl->last_policy_time = std::chrono::steady_clock::now();
+    impl->sim_sync = (sim2real::diag.sim_time_sync && g_simtime_shm != nullptr);
+    impl->sim_sync_initialized = false;
+    impl->next_ctrl_sim = 0.0;
 
     auto& cmds = lowcmd->msg_.motor_cmd();
     for (int i = 0; i < NUM_DOF; ++i) {
@@ -729,16 +800,36 @@ void State_Yz::run()
 {
     if (!impl || !impl->running) return;
 
-    const auto now = std::chrono::steady_clock::now();
-    // 长时间卡顿后不要补跑一长串 200 Hz tick（同 11C 的 next_ctrl 重置）
-    if (now - impl->next_ctrl > std::chrono::milliseconds(100)) {
-        impl->next_ctrl = now;
-    }
-    int guard = 0;
-    while (now >= impl->next_ctrl && guard++ < 4) {
-        impl->ControllerTick();
-        impl->next_ctrl += std::chrono::milliseconds(5);
-        if (!impl->running) break;
+    if (impl->sim_sync) {
+        // 与 training/regression course.py 一样按仿真时间跑 200 Hz。
+        const double now_sim = static_cast<double>(*g_simtime_shm);
+        if (!impl->sim_sync_initialized) {
+            impl->next_ctrl_sim = now_sim;
+            impl->sim_sync_initialized = true;
+        }
+        int guard = 0;
+        while (now_sim + 1e-9 >= impl->next_ctrl_sim && guard++ < 4) {
+            if (sim2real::diag.wait_fresh_lowstate) {
+                WaitLowStateTick(static_cast<uint32_t>(
+                    std::llround(impl->next_ctrl_sim * 1000.0)));
+            }
+            impl->ControllerTick();
+            impl->next_ctrl_sim += 0.005;
+            if (!impl->running) break;
+        }
+        if (now_sim > impl->next_ctrl_sim + 0.05) impl->next_ctrl_sim = now_sim;
+    } else {
+        const auto now = std::chrono::steady_clock::now();
+        // 长时间卡顿后不要补跑一长串 200 Hz tick（同 11C 的 next_ctrl 重置）
+        if (now - impl->next_ctrl > std::chrono::milliseconds(100)) {
+            impl->next_ctrl = now;
+        }
+        int guard = 0;
+        while (now >= impl->next_ctrl && guard++ < 4) {
+            impl->ControllerTick();
+            impl->next_ctrl += std::chrono::milliseconds(5);
+            if (!impl->running) break;
+        }
     }
 
     auto& cmds = lowcmd->msg_.motor_cmd();
@@ -775,4 +866,5 @@ void State_Yz::exit()
     if (impl) impl->running = false;
     DetachDepth();
     DetachPolicyReady();
+    DetachSimTime();
 }

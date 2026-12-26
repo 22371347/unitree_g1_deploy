@@ -26,3 +26,10 @@ inline std::atomic<bool> g_use_sync_pd{false};
 // (zero torque when a joint is at/over its hardware velocity limit and the
 // torque would accelerate it further).
 inline std::atomic<bool> g_velocity_guard{false};
+
+// Diagnostic: the loaded MJCF already contains <position> actuators (kp/kv
+// compiled).  Drive them with LowCmd.q (and LowCmd.tau as feed-forward bias),
+// exactly like the teammate training/play MuJoCo sim2sim.  Unlike the
+// runtime <motor>-conversion experiment this does not rewrite the actuator
+// type or kp/kd at run time.
+inline std::atomic<bool> g_position_drive{false};

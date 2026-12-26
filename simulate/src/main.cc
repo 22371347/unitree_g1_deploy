@@ -942,6 +942,8 @@ int main(int argc, char **argv)
   std::filesystem::path proj_dir = std::filesystem::path(getExecutableDir()).parent_path();
   param::config.load_from_yaml(proj_dir / "config.yaml");
   param::helper(argc, argv);
+  g_position_drive.store(param::config.position_servo);
+  depth_camera::SetSimTimeMode(param::config.depth_sim_time);
   if(param::config.robot_scene.is_relative()) {
     param::config.robot_scene = proj_dir.parent_path() / param::config.robot_scene;
   }
@@ -951,7 +953,7 @@ int main(int argc, char **argv)
     param::config.init_pose_file =
         (proj_dir.parent_path() / "simulate" / "init_pose_fixstand.yaml").string();
   }
-  std::printf("[sim] depth_stream=%s hold_until_policy=%d hold_ready=%d pd_auto=%d force_sync=%d force_async=%d fwd_after_step=%d init_pose=%s\n",
+  std::printf("[sim] depth_stream=%s hold_until_policy=%d hold_ready=%d pd_auto=%d force_sync=%d force_async=%d fwd_after_step=%d position_servo=%d depth_sim_time=%d init_pose=%s\n",
               param::config.depth_stream.c_str(),
               static_cast<int>(param::config.hold_until_policy),
               static_cast<int>(param::config.hold_until_policy_ready),
@@ -959,6 +961,8 @@ int main(int argc, char **argv)
               static_cast<int>(param::config.force_sync),
               static_cast<int>(param::config.force_async),
               static_cast<int>(!param::config.no_fwd_after_step),
+              static_cast<int>(param::config.position_servo),
+              static_cast<int>(param::config.depth_sim_time),
               param::config.init_pose_file.c_str());
   std::fflush(stdout);
 

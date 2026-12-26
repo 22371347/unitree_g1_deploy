@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <spdlog/spdlog.h>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -37,7 +38,46 @@ std::vector<float> g_depth_norm;                 // 58*87
 std::deque<std::vector<float>> g_hist;           // 5 帧，front=最旧
 bool               g_disable_depth = false;
 bool               g_command_world_x = false;
+int                g_depth_delay_frames = 0;          // 训练延迟：控制步（3~4）
+std::deque<std::vector<float>> g_depth_hist;          // 最近 5 个策略步的预处理深度
 std::atomic<double> g_policy_hz{0.0};
+
+// Optional simulation-time clock published by unitree_mujoco (llp_simtime_shm).
+float* g_simtime_shm = nullptr;
+constexpr size_t SIMTIME_BYTES = sizeof(float);
+
+void AttachSimTime()
+{
+    if (g_simtime_shm) return;
+    int fd = shm_open("llp_simtime_shm", O_RDONLY, 0);
+    if (fd < 0) return;
+    void* p = mmap(nullptr, SIMTIME_BYTES, PROT_READ, MAP_SHARED, fd, 0);
+    ::close(fd);
+    if (p == MAP_FAILED) return;
+    g_simtime_shm = static_cast<float*>(p);
+}
+
+void DetachSimTime()
+{
+    if (g_simtime_shm) {
+        munmap(g_simtime_shm, SIMTIME_BYTES);
+        g_simtime_shm = nullptr;
+    }
+}
+
+uint32_t ReadLowStateTick()
+{
+    std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
+    return FSMState::lowstate->msg_.tick();
+}
+
+void WaitLowStateTick(uint32_t target_ms)
+{
+    for (int k = 0; k < 200; ++k) {
+        if (ReadLowStateTick() >= target_ms) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
 
 std::unique_ptr<isaaclab::OrtRunner>& backbone()
 {
@@ -91,11 +131,14 @@ void State_G1Depth::ReadRawDepth(std::vector<float>& out_raw)
 
 void State_G1Depth::Configure(const std::string& shm_name,
                               bool disable_depth,
-                              bool command_world_x)
+                              bool command_world_x,
+                              int depth_delay_frames)
 {
     g_shm_name = shm_name;
     g_disable_depth = disable_depth;
     g_command_world_x = command_world_x;
+    g_depth_delay_frames = std::max(0, depth_delay_frames);
+    g_depth_hist.clear();
 }
 
 // ============================================================================
@@ -114,13 +157,19 @@ REGISTER_OBSERVATION(g1depth_obs)
     // ---- 1) 速度指令 (3) ----
     Eigen::Vector3f cmd(0.0f, 0.0f, 0.0f);
     if (g_command_world_x) {
-        // 复现审阅包 sim2sim 测试指令：世界 +X 1 m/s -> 机体系 + 航向纠偏
+        // 复现审阅包 sim2sim 测试指令：世界 +X 1 m/s -> 机体系 + 航向纠偏。
+        // 训练用连续命令，但验收/回归用这条 world +X；它的优先级高于 --cmd。
         const Eigen::Quaternionf& q = d.root_quat_w;   // (w,x,y,z)
         const float yaw = std::atan2(2.0f * (q.w() * q.z() + q.x() * q.y()),
                                      1.0f - 2.0f * (q.y() * q.y() + q.z() * q.z()));
         cmd[0] = std::cos(yaw);
         cmd[1] = -std::sin(yaw);
         cmd[2] = std::clamp(-1.5f * yaw, -0.8f, 0.8f);
+    } else if (sim2real::diag.fixed_cmd) {
+        // --cmd 是机体系固定指令（stick 模式）；没有训练 world_x 的 yaw 纠偏。
+        cmd[0] = sim2real::diag.cmd_vx;
+        cmd[1] = sim2real::diag.cmd_vy;
+        cmd[2] = sim2real::diag.cmd_wz;
     } else {
         float ly = 0.0f, lx = 0.0f, rx = 0.0f;
         if (d.joystick) {
@@ -174,7 +223,26 @@ REGISTER_OBSERVATION(g1depth_obs)
             std::fill(g_raw_depth.begin(), g_raw_depth.end(), php_depth::FAR);
         }
         php_depth::preprocess_depth(g_raw_depth, g_depth_norm);
-        auto latent = backbone()->act({{"depth_image", g_depth_norm}});
+
+        // 训练 DepthTrainingPipeline：每个策略步推进一次 buffer，新图在 10 Hz
+        // 采集时刻进 buffer，随后按 -1-delay 取 3~4 步前的图。这里用最近 5 步
+        // 的预处理深度 ring 精确复现；0 = 不延迟（旧行为/A-B）。
+        const int hist_len = 5;
+        if (env->episode_length.load() == 0) {
+            g_depth_hist.clear();
+            for (int k = 0; k < hist_len; ++k) g_depth_hist.push_back(g_depth_norm);
+        } else {
+            g_depth_hist.push_back(g_depth_norm);
+            while (static_cast<int>(g_depth_hist.size()) > hist_len)
+                g_depth_hist.pop_front();
+            if (static_cast<int>(g_depth_hist.size()) < hist_len) {
+                while (static_cast<int>(g_depth_hist.size()) < hist_len)
+                    g_depth_hist.push_front(g_depth_norm);
+            }
+        }
+        int delay = std::clamp(g_depth_delay_frames, 0, hist_len - 1);
+        const auto& policy_depth = g_depth_hist[hist_len - 1 - delay];
+        auto latent = backbone()->act({{"depth_image", policy_depth}});
         if (static_cast<int>(latent.size()) >= LATENT_DIM) {
             obs.insert(obs.end(), latent.begin(), latent.begin() + LATENT_DIM);
         } else {
@@ -218,11 +286,14 @@ State_G1Depth::State_G1Depth(int state_mode, std::string state_string)
     const std::string cmd_mode =
         cfg["command_mode"] ? cfg["command_mode"].as<std::string>() : "stick";
     const bool world_x = (cmd_mode == "world_x");
-    Configure(shm_name, disable_depth, world_x);
+    const int depth_delay =
+        cfg["depth_delay_frames"] ? cfg["depth_delay_frames"].as<int>() : 0;
+    Configure(shm_name, disable_depth, world_x, depth_delay);
     if (disable_depth) {
         spdlog::warn("[State_G1Depth] disable_depth=true -> feeding zero depth latent (A/B test)");
     }
-    spdlog::info("[State_G1Depth] command_mode={}", world_x ? "world_x" : "stick");
+    spdlog::info("[State_G1Depth] command_mode={} depth_delay_frames={}",
+                 world_x ? "world_x" : "stick", depth_delay);
 
     // 安全检测：倾角超限 -> Passive
     // 翻箱过程中机体倾角本来就很大（24801 审阅包峰值约 78.8°≈1.38 rad，实际仿真
@@ -248,6 +319,13 @@ State_G1Depth::State_G1Depth(int state_mode, std::string state_string)
 void State_G1Depth::enter()
 {
     AttachDepth(g_shm_name);
+    if (sim2real::diag.sim_time_sync) {
+        AttachSimTime();
+        if (g_simtime_shm)
+            spdlog::info("[State_G1Depth] using shared-memory sim clock for timing");
+        else
+            spdlog::warn("[State_G1Depth] sim clock shm unavailable; using wall-clock timing");
+    }
 
     // set gain（joint_ids_map: policy 顺序 -> 硬件顺序）
     for (int i = 0; i < static_cast<int>(env->robot->data.joint_stiffness.size()); ++i) {
@@ -283,6 +361,16 @@ void State_G1Depth::enter()
         const std::chrono::duration<double> desiredDuration(env->step_dt);
         const auto dt = std::chrono::duration_cast<clock::duration>(desiredDuration);
         auto next = clock::now() + dt;
+        const uint32_t step_ms = static_cast<uint32_t>(
+            std::lround(env->step_dt * 1000.0));
+        auto read_sim_tick = [&]() -> uint32_t {
+            if (g_simtime_shm)
+                return static_cast<uint32_t>(
+                    std::llround(static_cast<double>(*g_simtime_shm) * 1000.0));
+            std::lock_guard<std::mutex> lock(FSMState::lowstate->mutex_);
+            return FSMState::lowstate->msg_.tick();
+        };
+        uint32_t next_tick = read_sim_tick();
 
         // 预热：用进入时的真实状态重置一次观测缓冲
         env->robot->update();
@@ -292,6 +380,19 @@ void State_G1Depth::enter()
         double hz_acc = 0.0;
         int hz_n = 0;
         while (policy_thread_running) {
+            if (sim2real::diag.sim_time_sync) {
+                uint32_t now_tick = 0;
+                while (policy_thread_running) {
+                    now_tick = read_sim_tick();
+                    if (now_tick >= next_tick) break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                if (!policy_thread_running) break;
+                if (now_tick >= next_tick + step_ms) next_tick = now_tick;
+                if (sim2real::diag.wait_fresh_lowstate) {
+                    WaitLowStateTick(next_tick);
+                }
+            }
             auto t0 = clock::now();
             try {
                 env->step();
@@ -306,10 +407,14 @@ void State_G1Depth::enter()
                 hz_acc += 1.0 / inst;
                 if (++hz_n >= 50) { g_policy_hz.store(hz_acc / hz_n); hz_acc = 0.0; hz_n = 0; }
             }
-            auto now = clock::now();
-            if (next < now) next = now;
-            std::this_thread::sleep_until(next);
-            next += dt;
+            if (sim2real::diag.sim_time_sync) {
+                next_tick += step_ms;
+            } else {
+                auto now = clock::now();
+                if (next < now) next = now;
+                std::this_thread::sleep_until(next);
+                next += dt;
+            }
         }
     });
 }
@@ -355,4 +460,5 @@ void State_G1Depth::exit()
         policy_thread.join();
     }
     DetachDepth();
+    DetachSimTime();
 }

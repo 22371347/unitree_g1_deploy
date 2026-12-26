@@ -50,7 +50,8 @@ public:
     // 由构造函数按 config 设置
     static void Configure(const std::string& shm_name,
                           bool disable_depth,
-                          bool command_world_x);
+                          bool command_world_x,
+                          int depth_delay_frames = 0);
 
 private:
     std::unique_ptr<isaaclab::ManagerBasedRLEnv> env;
